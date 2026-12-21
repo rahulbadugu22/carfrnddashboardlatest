@@ -1,0 +1,238 @@
+import QRCode from 'qrcode';
+
+export function normalizePhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+export function isValidPhone(phone) {
+  const normalized = normalizePhone(phone);
+  return /^[6-9]\d{9}$/.test(normalized) || /^\d{10,13}$/.test(normalized);
+}
+
+export function normalizeVehicleReg(reg) {
+  return String(reg || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+export function isValidTextOnly(value) {
+  const s = String(value || '').trim();
+  if (!s) return false;
+  return /^[A-Za-z][A-Za-z\s.'-]*$/.test(s) && !/\d/.test(s);
+}
+
+export function isValidNumberOnly(value) {
+  const s = String(value || '').trim();
+  if (!s) return false;
+  return /^\d+$/.test(s);
+}
+
+export function isValidAlphanumeric(value) {
+  const s = String(value || '').trim();
+  if (!s) return false;
+  return /^[A-Za-z0-9][A-Za-z0-9\s.,\/-]*$/.test(s);
+}
+
+export function isValidEmail(value) {
+  const s = String(value || '').trim();
+  if (!s) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+}
+
+export function isValidVehicleReg(reg) {
+  const clean = normalizeVehicleReg(reg);
+  return clean.length >= 4 && clean.length <= 15 && /[A-Z]/.test(clean) && /\d/.test(clean);
+}
+
+export function calculateSectorPricing(sector, quantity = 1, fallbackPricing = {}) {
+  const qty = Math.max(1, Math.min(10000, Number.parseInt(String(quantity), 10) || 1));
+
+  const rawUnitPrice = Number(sector?.sticker_price ?? fallbackPricing?.customer_price ?? fallbackPricing?.customerPrice ?? 450);
+  const unitPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0 ? Math.round(rawUnitPrice * 100) / 100 : 450;
+
+  const rawMrp = Number(sector?.mrp ?? fallbackPricing?.mrp ?? 799);
+  const mrp = Number.isFinite(rawMrp) && rawMrp >= unitPrice ? Math.round(rawMrp * 100) / 100 : unitPrice;
+
+  const rawB2b = Number(sector?.b2b_price ?? fallbackPricing?.base_price ?? fallbackPricing?.basePrice ?? 25);
+  const b2bUnitPrice = Number.isFinite(rawB2b) && rawB2b >= 0 ? Math.round(rawB2b * 100) / 100 : 25;
+
+  const gstEnabled =
+    sector?.gst_enabled !== undefined
+      ? Boolean(sector.gst_enabled)
+      : fallbackPricing?.gst_enabled !== undefined
+        ? Boolean(fallbackPricing.gst_enabled)
+        : fallbackPricing?.gstEnabled !== false;
+
+  const rawGstRate = Number(sector?.gst_rate ?? fallbackPricing?.gst_rate ?? fallbackPricing?.gstRate ?? 18);
+  const gstRate = gstEnabled && Number.isFinite(rawGstRate) && rawGstRate >= 0 ? Math.min(100, rawGstRate) : 0;
+
+  const gstInclusive = sector?.gst_inclusive !== undefined ? Boolean(sector.gst_inclusive) : true;
+
+  const rawDelivery = Number(sector?.delivery_fee ?? fallbackPricing?.delivery_fee ?? fallbackPricing?.deliveryFee ?? 0);
+  const deliveryFee = Number.isFinite(rawDelivery) && rawDelivery >= 0 ? Math.round(rawDelivery * 100) / 100 : 0;
+
+  const bulkDiscountQty = Math.max(0, Number.parseInt(String(sector?.bulk_discount_qty ?? 0), 10) || 0);
+  const rawDiscountPct = Number(sector?.bulk_discount_percent ?? 0);
+  const bulkDiscountPercent =
+    bulkDiscountQty > 0 && qty >= bulkDiscountQty && Number.isFinite(rawDiscountPct) && rawDiscountPct > 0
+      ? Math.min(90, Math.round(rawDiscountPct * 100) / 100)
+      : 0;
+
+  const baseSubtotal = Math.round(unitPrice * qty * 100) / 100;
+  const discountAmount = Math.round(((baseSubtotal * bulkDiscountPercent) / 100) * 100) / 100;
+  const discountedSubtotal = Math.round(Math.max(0, baseSubtotal - discountAmount) * 100) / 100;
+
+  let taxableAmount = discountedSubtotal;
+  let gstAmount = 0;
+  let subtotalWithGst = discountedSubtotal;
+
+  if (gstEnabled && gstRate > 0) {
+    if (gstInclusive) {
+      taxableAmount = Math.round((discountedSubtotal / (1 + gstRate / 100)) * 100) / 100;
+      gstAmount = Math.round((discountedSubtotal - taxableAmount) * 100) / 100;
+      subtotalWithGst = discountedSubtotal;
+    } else {
+      taxableAmount = discountedSubtotal;
+      gstAmount = Math.round(((discountedSubtotal * gstRate) / 100) * 100) / 100;
+      subtotalWithGst = Math.round((discountedSubtotal + gstAmount) * 100) / 100;
+    }
+  }
+
+  const totalPayable = Math.round((subtotalWithGst + deliveryFee) * 100) / 100;
+  const mrpTotal = Math.round(mrp * qty * 100) / 100;
+  const totalSavings = Math.round(Math.max(0, mrpTotal - subtotalWithGst) * 100) / 100;
+
+  return {
+    quantity: qty,
+    sectorId: sector?.id ?? null,
+    sectorName: sector?.name || 'Website Orders',
+    sectorCode: sector?.code || 'WEB',
+    unitPrice,
+    mrp,
+    b2bUnitPrice,
+    baseSubtotal,
+    bulkDiscountQty,
+    bulkDiscountPercent,
+    discountAmount,
+    taxableAmount,
+    gstEnabled,
+    gstInclusive,
+    gstRate,
+    gstAmount,
+    deliveryFee,
+    totalPayable,
+    mrpTotal,
+    totalSavings,
+  };
+}
+
+/**
+ * Validates and normalizes a dynamic sector field value according to its configured type.
+ * Returns { valid: true, value } or { valid: false, error }.
+ */
+export function validateSectorFieldValue(field, rawValue, { hasApartments = true } = {}) {
+  const label = String(field?.label || field?.key || 'Field').trim();
+  const type = String(field?.type || 'text').toLowerCase();
+  const raw = rawValue == null ? '' : String(rawValue).trim();
+
+  if (!raw) {
+    if (field?.required) {
+      return { valid: false, error: `Please provide "${label}".` };
+    }
+    return { valid: true, value: '' };
+  }
+
+  switch (type) {
+    case 'text_only': {
+      if (/\d/.test(raw) || !/^[A-Za-z][A-Za-z\s.'-]*$/.test(raw)) {
+        return {
+          valid: false,
+          error: `"${label}" allows letters only (no numbers or special characters).`,
+        };
+      }
+      return { valid: true, value: raw };
+    }
+    case 'number': {
+      if (!/^\d+$/.test(raw)) {
+        return {
+          valid: false,
+          error: `"${label}" allows numbers only (digits 0-9, no letters).`,
+        };
+      }
+      return { valid: true, value: raw };
+    }
+    case 'tel': {
+      const normalized = normalizePhone(raw);
+      if (!/^\d{10}$/.test(normalized)) {
+        return {
+          valid: false,
+          error: `"${label}" must be a valid 10-digit mobile number.`,
+        };
+      }
+      return { valid: true, value: normalized };
+    }
+    case 'email': {
+      if (!isValidEmail(raw)) {
+        return {
+          valid: false,
+          error: `"${label}" must be a valid email address.`,
+        };
+      }
+      return { valid: true, value: raw.toLowerCase() };
+    }
+    case 'select': {
+      const opts = Array.isArray(field?.options)
+        ? field.options.map((o) => String(o).trim()).filter(Boolean)
+        : [];
+      if (opts.length > 0 && !opts.includes(raw)) {
+        return {
+          valid: false,
+          error: `Please select a valid option for "${label}".`,
+        };
+      }
+      return { valid: true, value: raw };
+    }
+    case 'apartment_picker': {
+      if (!hasApartments && !isValidAlphanumeric(raw)) {
+        return {
+          valid: false,
+          error: `"${label}" contains invalid characters.`,
+        };
+      }
+      return { valid: true, value: raw };
+    }
+    case 'textarea':
+    case 'text':
+    default: {
+      if (!isValidAlphanumeric(raw) && type === 'text') {
+        return {
+          valid: false,
+          error: `"${label}" only allows letters, numbers, spaces, and basic punctuation (.,/-).`,
+        };
+      }
+      return { valid: true, value: raw };
+    }
+  }
+}
+
+export function getPublicQrUrl(stickerId) {
+  const base = (process.env.PUBLIC_WEBSITE_URL || 'http://localhost:5175').replace(/\/$/, '');
+  return `${base}/qr/${encodeURIComponent(stickerId)}`;
+}
+
+export async function generateQrDataUrl(stickerId, colorDark = '#0F172A') {
+  const url = getPublicQrUrl(stickerId);
+  return QRCode.toDataURL(url, {
+    width: 420,
+    margin: 2,
+    errorCorrectionLevel: 'H',
+    color: {
+      dark: colorDark || '#0F172A',
+      light: '#ffffff',
+    },
+  });
+}

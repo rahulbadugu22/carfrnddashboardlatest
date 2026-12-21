@@ -1,0 +1,36 @@
+{
+  "name": "carfrndwebsite-dashboard",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "concurrently -n \"API,DASHBOARD\" -c \"cyan,magenta\" \"node --watch server/index.js\" \"vite --port 5174\"",
+    "dev:all": "concurrently -n \"API,DASHBOARD\" -c \"cyan,magenta\" \"node --watch server/index.js\" \"vite --port 5174\"",
+    "dev": "vite --port 5174",
+    "server": "node server/index.js",
+    "test": "node server/test/rbacAndFlows.test.js",
+    "build": "vite build",
+    "preview": "vite preview --port 5174"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "html2canvas": "^1.4.1",
+    "html5-qrcode": "^2.3.8",
+    "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
+    "lucide-react": "^1.40.0",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "razorpay": "^2.9.8",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-router-dom": "^7.18.3"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.1.0",
+    "concurrently": "^10.0.5",
+    "vite": "^8.2.2"
+  }
+}
