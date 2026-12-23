@@ -45,7 +45,14 @@ export function isValidEmail(value) {
 
 export function isValidVehicleReg(reg) {
   const clean = normalizeVehicleReg(reg);
-  return clean.length >= 4 && clean.length <= 15 && /[A-Z]/.test(clean) && /\d/.test(clean);
+  if (clean.length < 6 || clean.length > 13) return false;
+  const digitCount = (clean.match(/\d/g) || []).length;
+  const letterCount = (clean.match(/[A-Z]/g) || []).length;
+  if (letterCount < 2 || digitCount < 3) return false;
+  // Standard Indian plates (MH01AB1234, DL1CAB1234, KA05N1234) or BH series (22BH1234AB) or older state formats (KL01A1234)
+  if (/^[0-9]{2}BH[0-9]{4}[A-Z]{1,2}$/.test(clean)) return true;
+  if (/^[A-Z]{2,3}[0-9]{1,2}[A-Z]{0,3}[0-9]{3,4}$/.test(clean)) return true;
+  return false;
 }
 
 export function calculateSectorPricing(sector, quantity = 1, fallbackPricing = {}) {
@@ -65,9 +72,11 @@ export function calculateSectorPricing(sector, quantity = 1, fallbackPricing = {
       ? Boolean(sector.gst_enabled)
       : fallbackPricing?.gst_enabled !== undefined
         ? Boolean(fallbackPricing.gst_enabled)
-        : fallbackPricing?.gstEnabled !== false;
+        : fallbackPricing?.gstEnabled !== undefined
+          ? Boolean(fallbackPricing.gstEnabled)
+          : false;
 
-  const rawGstRate = Number(sector?.gst_rate ?? fallbackPricing?.gst_rate ?? fallbackPricing?.gstRate ?? 18);
+  const rawGstRate = Number(sector?.gst_rate ?? fallbackPricing?.gst_rate ?? fallbackPricing?.gstRate ?? 0);
   const gstRate = gstEnabled && Number.isFinite(rawGstRate) && rawGstRate >= 0 ? Math.min(100, rawGstRate) : 0;
 
   const gstInclusive = sector?.gst_inclusive !== undefined ? Boolean(sector.gst_inclusive) : true;

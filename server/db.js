@@ -277,8 +277,8 @@ export async function initDatabase(options = {}) {
     ALTER TABLE sectors ADD COLUMN IF NOT EXISTS sticker_price NUMERIC(10,2) NOT NULL DEFAULT 450;
     ALTER TABLE sectors ADD COLUMN IF NOT EXISTS mrp NUMERIC(10,2) NOT NULL DEFAULT 799;
     ALTER TABLE sectors ADD COLUMN IF NOT EXISTS b2b_price NUMERIC(10,2) NOT NULL DEFAULT 25;
-    ALTER TABLE sectors ADD COLUMN IF NOT EXISTS gst_rate NUMERIC(5,2) NOT NULL DEFAULT 18;
-    ALTER TABLE sectors ADD COLUMN IF NOT EXISTS gst_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE sectors ADD COLUMN IF NOT EXISTS gst_rate NUMERIC(5,2) NOT NULL DEFAULT 0;
+    ALTER TABLE sectors ADD COLUMN IF NOT EXISTS gst_enabled BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE sectors ADD COLUMN IF NOT EXISTS gst_inclusive BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE sectors ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(10,2) NOT NULL DEFAULT 0;
     ALTER TABLE sectors ADD COLUMN IF NOT EXISTS bulk_discount_qty INTEGER NOT NULL DEFAULT 0;
@@ -330,8 +330,21 @@ export async function initDatabase(options = {}) {
       expires_at TIMESTAMPTZ NOT NULL,
       verified_at TIMESTAMPTZ,
       attempts INTEGER NOT NULL DEFAULT 0,
+      resend_count INTEGER NOT NULL DEFAULT 0,
+      last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE otp_verifications ADD COLUMN IF NOT EXISTS resend_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE otp_verifications ADD COLUMN IF NOT EXISTS last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+    CREATE TABLE IF NOT EXISTS otp_sms_logs (
+      id SERIAL PRIMARY KEY,
+      phone TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'CUSTOMER_AUTH',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_otp_sms_logs_phone_time ON otp_sms_logs(phone, created_at DESC);
 
     CREATE TABLE IF NOT EXISTS sos_alerts (
       id SERIAL PRIMARY KEY,
@@ -415,9 +428,14 @@ export async function initDatabase(options = {}) {
       name TEXT NOT NULL DEFAULT '',
       city TEXT NOT NULL DEFAULT '',
       email TEXT NOT NULL DEFAULT '',
+      call_forwarding_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      towing_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE customer_accounts ADD COLUMN IF NOT EXISTS call_forwarding_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE customer_accounts ADD COLUMN IF NOT EXISTS towing_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
     CREATE TABLE IF NOT EXISTS bystander_alerts (
       id SERIAL PRIMARY KEY,
@@ -1081,8 +1099,8 @@ async function seedOperationalDefaults(pool, { includeSampleData = false } = {})
     [
       JSON.stringify({
         base_price: 25,
-        gst_enabled: true,
-        gst_rate: 18,
+        gst_enabled: false,
+        gst_rate: 0,
         customer_price: 450,
         mrp: 799,
         delivery_fee: 0,

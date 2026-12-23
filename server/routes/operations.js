@@ -793,6 +793,8 @@ export function createOperationsRouter(db) {
         name: acc?.name || legacyCust?.full_name || 'CarFrnd Member',
         city: acc?.city || '',
         email: acc?.email || '',
+        call_forwarding_enabled: acc?.call_forwarding_enabled !== false,
+        towing_alerts_enabled: acc?.towing_alerts_enabled !== false,
         vehicles,
       };
       const token = signToken({ customerPhone: clean, customerId: profile.id, type: 'customer' }, 60 * 60 * 24 * 30);
@@ -828,7 +830,16 @@ export function createOperationsRouter(db) {
       const token = signToken({ customerPhone: clean, customerId: acc.id, type: 'customer' }, 60 * 60 * 24 * 30);
       res.json({
         success: true,
-        customer: { id: acc.id, phone: acc.phone, name: acc.name, city: acc.city, email: acc.email, vehicles: [] },
+        customer: {
+          id: acc.id,
+          phone: acc.phone,
+          name: acc.name,
+          city: acc.city,
+          email: acc.email,
+          call_forwarding_enabled: acc.call_forwarding_enabled !== false,
+          towing_alerts_enabled: acc.towing_alerts_enabled !== false,
+          vehicles: [],
+        },
         token,
         message: 'Account created successfully! Welcome to CarFrnd.',
       });
@@ -871,8 +882,42 @@ export function createOperationsRouter(db) {
         name: acc?.name || legacyCust?.full_name || 'CarFrnd Member',
         city: acc?.city || '',
         email: acc?.email || '',
+        call_forwarding_enabled: acc?.call_forwarding_enabled !== false,
+        towing_alerts_enabled: acc?.towing_alerts_enabled !== false,
         vehicles,
       },
+    });
+  });
+
+  router.patch('/customer/auth/preferences', async (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const decoded = verifyToken(token);
+    if (!decoded || !decoded.customerPhone) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const clean = decoded.customerPhone;
+    const callFwd = req.body?.call_forwarding_enabled !== undefined ? Boolean(req.body.call_forwarding_enabled) : true;
+    const towingAlerts = req.body?.towing_alerts_enabled !== undefined ? Boolean(req.body.towing_alerts_enabled) : true;
+
+    const legacyCust = (
+      await db.query(`SELECT full_name FROM customers WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1 LIMIT 1`, [clean])
+    ).rows[0];
+
+    const saved = await db.query(
+      `INSERT INTO customer_accounts (phone, name, call_forwarding_enabled, towing_alerts_enabled)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (phone) DO UPDATE SET
+         call_forwarding_enabled = EXCLUDED.call_forwarding_enabled,
+         towing_alerts_enabled = EXCLUDED.towing_alerts_enabled,
+         updated_at = NOW()
+       RETURNING call_forwarding_enabled, towing_alerts_enabled`,
+      [clean, legacyCust?.full_name || 'CarFrnd Member', callFwd, towingAlerts]
+    );
+    res.json({
+      success: true,
+      call_forwarding_enabled: saved.rows[0].call_forwarding_enabled !== false,
+      towing_alerts_enabled: saved.rows[0].towing_alerts_enabled !== false,
     });
   });
 
@@ -959,15 +1004,23 @@ export function createOperationsRouter(db) {
         `SELECT q.*, s.fields_json AS sector_fields_json
          FROM qr_stickers q
          LEFT JOIN sectors s ON s.id = q.sector_id
-         WHERE q.sticker_id = $1`,
+         WHERE UPPER(q.sticker_id) = UPPER($1)
+            OR UPPER(COALESCE(q.serial_number, '')) = UPPER($1)
+         LIMIT 1`,
         [stickerId]
       )
     ).rows[0];
     if (!sticker) {
-      return res.status(404).json({ error: `QR Sticker #${stickerId} was not found.` });
+      return res.status(404).json({ error: `QR Sticker #${stickerId} was not found. Please check your Tag ID and try again.` });
     }
+    const canonicalStickerId = sticker.sticker_id;
     if (sticker.status === 'deactivated') {
-      return res.status(403).json({ error: 'This QR sticker has been deactivated.' });
+      return res.status(403).json({ error: 'This QR sticker has been deactivated / blocked.' });
+    }
+    if (sticker.status === 'active') {
+      return res.status(409).json({
+        error: `Tag #${stickerId} is already Active / Linked to a vehicle and cannot be re-activated. Contact support if ownership transfer is needed.`,
+      });
     }
 
     const rawSectorData = b.sectorData && typeof b.sectorData === 'object' ? b.sectorData : (b.sector_data && typeof b.sector_data === 'object' ? b.sector_data : {});
@@ -1083,14 +1136,14 @@ export function createOperationsRouter(db) {
         cleanReg,
         resolvedVehicleMake,
         resolvedVehicleModel,
-        stickerId,
+        canonicalStickerId,
       ]
     );
 
     res.json({
       success: true,
       ok: true,
-      tag: { serialNumber: stickerId, secureToken: stickerId, status: 'active', sector_data: sectorData },
+      tag: { serialNumber: canonicalStickerId, secureToken: canonicalStickerId, status: 'active', sector_data: sectorData },
     });
   });
 

@@ -3,7 +3,7 @@ import { writeAuditLog } from '../auth.js';
 import { withTransaction } from '../db.js';
 import { createRegistrationOtp, verifyRegistrationOtp } from '../services/otp.js';
 import { triggerExotelCall, getExotelCallStatus } from '../services/exotel.js';
-import { calculateSectorPricing, isValidPhone, normalizePhone, normalizeVehicleReg } from '../utils/helpers.js';
+import { calculateSectorPricing, isValidPhone, isValidVehicleReg, normalizePhone, normalizeVehicleReg } from '../utils/helpers.js';
 
 export function createPublicRouter(db) {
   const router = express.Router();
@@ -206,8 +206,8 @@ export function createPublicRouter(db) {
     }
 
     const cleanReg = normalizeVehicleReg(vehicle_reg_number);
-    if (cleanReg.length < 4) {
-      return res.status(400).json({ error: 'Please enter a valid Vehicle Registration Number.' });
+    if (!isValidVehicleReg(cleanReg)) {
+      return res.status(400).json({ error: 'Please enter a valid Vehicle Registration Number (e.g. MH01AB1234 or 22BH1234AA).' });
     }
 
     const dupVehicle = (

@@ -84,8 +84,8 @@ export default function OverviewPage() {
             </div>
             <div style={{ fontSize: 12.5, color: '#64748B' }}>
               {summary.scope === 'global'
-                ? `${summary.active_qrs} active • ${summary.pending_qrs} ready • ${summary.deactivated_qrs} off`
-                : `${summary.deactivated_qrs} turned off`}
+                ? `${summary.active_qrs} active / linked • ${summary.pending_qrs} generated / unassigned • ${summary.deactivated_qrs} blocked`
+                : `${summary.deactivated_qrs} blocked / disabled`}
             </div>
           </div>
 

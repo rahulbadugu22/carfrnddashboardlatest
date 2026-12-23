@@ -32,12 +32,46 @@ export async function sendCustomerOtp(db, phone, scope = 'CUSTOMER_AUTH') {
     throw new Error('Please enter a valid 10-digit mobile number');
   }
 
-  const expirySeconds = Math.max(30, Number(process.env.OTP_EXPIRY_SECONDS || 120));
-  const cooldownSeconds = Math.max(5, Number(process.env.OTP_RESEND_COOLDOWN_SECONDS || 30));
+  const expirySeconds = Math.max(60, Number(process.env.OTP_EXPIRY_SECONDS || 300)); // 5 minutes
+  const cooldownSeconds = Math.max(5, Number(process.env.OTP_RESEND_COOLDOWN_SECONDS || 30)); // 30s
+  const maxResendsPerOtp = Math.max(1, Number(process.env.OTP_MAX_RESENDS || 3));
+  const hourlyLimit = Math.max(4, Number(process.env.OTP_HOURLY_SMS_LIMIT || 8));
+  const hourlyCooldownSeconds = Math.max(60, Number(process.env.OTP_HOURLY_COOLDOWN_SECONDS || 300)); // 5 min short pause
+
+  const formatWait = (sec) => {
+    const s = Math.max(1, Math.ceil(sec));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
+  };
+
+  // Hourly abuse protection with short temporary pause (not a long lockout)
+  const hourlyRes = await db.query(
+    `SELECT COUNT(*)::int AS cnt, MAX(created_at) AS latest_at
+     FROM otp_sms_logs
+     WHERE phone = $1 AND created_at > NOW() - INTERVAL '60 minutes'`,
+    [clean10]
+  );
+  const hourlyCount = Number(hourlyRes.rows[0]?.cnt || 0);
+  const latestSmsAt = hourlyRes.rows[0]?.latest_at ? new Date(hourlyRes.rows[0].latest_at).getTime() : 0;
+  if (hourlyCount >= hourlyLimit && latestSmsAt > 0) {
+    const elapsedSinceLast = Math.floor((Date.now() - latestSmsAt) / 1000);
+    if (elapsedSinceLast < hourlyCooldownSeconds) {
+      const retryAfterSeconds = Math.max(1, hourlyCooldownSeconds - elapsedSinceLast);
+      const err = new Error(
+        `Too many OTP requests right now due to repeated SMS attempts. Please wait ${formatWait(retryAfterSeconds)} before requesting another OTP.`
+      );
+      err.statusCode = 429;
+      err.code = 'OTP_HOURLY_LIMIT';
+      err.retryAfterSeconds = retryAfterSeconds;
+      throw err;
+    }
+  }
 
   const latestOtp = (
     await db.query(
-      `SELECT id, created_at, expires_at
+      `SELECT id, otp_code, resend_count, COALESCE(last_sent_at, created_at) AS last_sent_at, expires_at
        FROM otp_verifications
        WHERE sticker_id = $1 AND phone = $2 AND verified_at IS NULL
        ORDER BY id DESC LIMIT 1`,
@@ -45,8 +79,11 @@ export async function sendCustomerOtp(db, phone, scope = 'CUSTOMER_AUTH') {
     )
   ).rows[0];
 
-  if (latestOtp?.created_at) {
-    const elapsedMs = Date.now() - new Date(latestOtp.created_at).getTime();
+  const nowMs = Date.now();
+  const isLatestStillValid = Boolean(latestOtp && new Date(latestOtp.expires_at).getTime() > nowMs);
+
+  if (latestOtp?.last_sent_at) {
+    const elapsedMs = nowMs - new Date(latestOtp.last_sent_at).getTime();
     const cooldownMs = cooldownSeconds * 1000;
     if (elapsedMs >= 0 && elapsedMs < cooldownMs) {
       const retryAfterSeconds = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
@@ -59,22 +96,57 @@ export async function sendCustomerOtp(db, phone, scope = 'CUSTOMER_AUTH') {
     }
   }
 
-  const otpLength = Number(process.env.MSG91_OTP_LENGTH || 4);
-  const minVal = otpLength === 6 ? 100000 : 1000;
-  const maxVal = otpLength === 6 ? 999999 : 9999;
-  const generatedOtp = String(crypto.randomInt(minVal, maxVal + 1));
+  let generatedOtp;
+  let expiresAt;
+  let resendCount = 0;
+  let remainingValiditySeconds = expirySeconds;
+  let reusedExistingOtp = false;
 
-  const expiresAt = new Date(Date.now() + expirySeconds * 1000).toISOString();
+  if (isLatestStillValid) {
+    const currentResends = Number(latestOtp.resend_count || 0);
+    if (currentResends >= maxResendsPerOtp) {
+      const msLeft = new Date(latestOtp.expires_at).getTime() - nowMs;
+      const retryAfterSeconds = Math.max(1, Math.ceil(msLeft / 1000));
+      const err = new Error(
+        `Maximum ${maxResendsPerOtp} resends reached for your active OTP. Please enter your current code or wait ${formatWait(retryAfterSeconds)} to request a new OTP.`
+      );
+      err.statusCode = 429;
+      err.code = 'OTP_MAX_RESENDS';
+      err.retryAfterSeconds = retryAfterSeconds;
+      err.expiresAt = latestOtp.expires_at;
+      throw err;
+    }
 
-  await db.query(
-    `DELETE FROM otp_verifications WHERE sticker_id = $1 AND phone = $2 AND verified_at IS NULL`,
-    [scope, clean10]
-  );
-  await db.query(
-    `INSERT INTO otp_verifications (sticker_id, phone, otp_code, payload_json, expires_at)
-     VALUES ($1, $2, $3, '{}'::jsonb, $4)`,
-    [scope, clean10, generatedOtp, expiresAt]
-  );
+    // Reuse the SAME valid OTP rather than generating multiple codes
+    generatedOtp = latestOtp.otp_code;
+    expiresAt = new Date(latestOtp.expires_at).toISOString();
+    resendCount = currentResends + 1;
+    remainingValiditySeconds = Math.max(1, Math.ceil((new Date(expiresAt).getTime() - nowMs) / 1000));
+    reusedExistingOtp = true;
+
+    await db.query(
+      `UPDATE otp_verifications SET resend_count = $1, last_sent_at = NOW() WHERE id = $2`,
+      [resendCount, latestOtp.id]
+    );
+  } else {
+    const otpLength = Number(process.env.MSG91_OTP_LENGTH || 4);
+    const minVal = otpLength === 6 ? 100000 : 1000;
+    const maxVal = otpLength === 6 ? 999999 : 9999;
+    generatedOtp = String(crypto.randomInt(minVal, maxVal + 1));
+    expiresAt = new Date(nowMs + expirySeconds * 1000).toISOString();
+
+    await db.query(
+      `DELETE FROM otp_verifications WHERE sticker_id = $1 AND phone = $2 AND verified_at IS NULL`,
+      [scope, clean10]
+    );
+    await db.query(
+      `INSERT INTO otp_verifications (sticker_id, phone, otp_code, payload_json, expires_at, resend_count, last_sent_at)
+       VALUES ($1, $2, $3, '{}'::jsonb, $4, 0, NOW())`,
+      [scope, clean10, generatedOtp, expiresAt]
+    );
+  }
+
+  await db.query(`INSERT INTO otp_sms_logs (phone, scope) VALUES ($1, $2)`, [clean10, scope]);
 
   const sandboxMode = process.env.OTP_SANDBOX_MODE === 'true' || !process.env.MSG91_AUTH_KEY;
   const authKey = (process.env.MSG91_AUTH_KEY || '').trim();
@@ -90,10 +162,16 @@ export async function sendCustomerOtp(db, phone, scope = 'CUSTOMER_AUTH') {
       success: true,
       ok: true,
       sandbox: true,
-      message: `OTP sent! Valid for ${expirySeconds} seconds.`,
+      message: reusedExistingOtp
+        ? `Same verification OTP resent (${resendCount}/${maxResendsPerOtp}). Valid for ${formatWait(remainingValiditySeconds)}.`
+        : `OTP sent! Valid for 5 minutes (${expirySeconds}s).`,
       phone: clean10,
-      expiresInSeconds: expirySeconds,
+      expiresInSeconds: remainingValiditySeconds,
+      totalValiditySeconds: expirySeconds,
       resendAfterSeconds: cooldownSeconds,
+      resendCount,
+      maxResends: maxResendsPerOtp,
+      reusedExistingOtp,
       expiresAt,
       demo_otp: generatedOtp,
       devNotice: `[SANDBOX] OTP: ${generatedOtp}`,
@@ -164,10 +242,16 @@ export async function sendCustomerOtp(db, phone, scope = 'CUSTOMER_AUTH') {
     success: true,
     ok: true,
     sandbox: false,
-    message: `OTP sent to your mobile number via SMS. Valid for ${expirySeconds} seconds.`,
+    message: reusedExistingOtp
+      ? `Same verification OTP resent (${resendCount}/${maxResendsPerOtp}) via SMS. Valid for ${formatWait(remainingValiditySeconds)}.`
+      : `OTP sent to your mobile number via SMS. Valid for 5 minutes.`,
     phone: clean10,
-    expiresInSeconds: expirySeconds,
+    expiresInSeconds: remainingValiditySeconds,
+    totalValiditySeconds: expirySeconds,
     resendAfterSeconds: cooldownSeconds,
+    resendCount,
+    maxResends: maxResendsPerOtp,
+    reusedExistingOtp,
     expiresAt,
   };
 }

@@ -8,8 +8,8 @@ export function createSettingsRouter(db) {
     const row = (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'pricing'`)).rows[0];
     const val = row?.value_json || {
       base_price: 25,
-      gst_enabled: true,
-      gst_rate: 18,
+      gst_enabled: false,
+      gst_rate: 0,
       customer_price: 450,
       mrp: 799,
       delivery_fee: 0,
@@ -22,8 +22,8 @@ export function createSettingsRouter(db) {
     const body = req.body || {};
     const nextVal = {
       base_price: Number(body.base_price ?? body.basePrice ?? 25),
-      gst_enabled: body.gst_enabled !== undefined ? Boolean(body.gst_enabled) : body.gstEnabled !== false,
-      gst_rate: Number(body.gst_rate ?? body.gstRate ?? 18),
+      gst_enabled: body.gst_enabled !== undefined ? Boolean(body.gst_enabled) : Boolean(body.gstEnabled),
+      gst_rate: Number(body.gst_rate ?? body.gstRate ?? 0),
       customer_price: Number(body.customer_price ?? body.customerPrice ?? 450),
       mrp: Number(body.mrp ?? 799),
       delivery_fee: Number(body.delivery_fee ?? body.deliveryFee ?? 0),

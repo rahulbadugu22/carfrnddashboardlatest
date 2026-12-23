@@ -88,8 +88,8 @@ export default function QrStickersPage() {
     sticker_price: 450,
     mrp: 799,
     b2b_price: 25,
-    gst_rate: 18,
-    gst_enabled: true,
+    gst_rate: 0,
+    gst_enabled: false,
     gst_inclusive: true,
     delivery_fee: 0,
     bulk_discount_qty: 0,
@@ -290,8 +290,8 @@ export default function QrStickersPage() {
       sticker_price: 450,
       mrp: 799,
       b2b_price: 25,
-      gst_rate: 18,
-      gst_enabled: true,
+      gst_rate: 0,
+      gst_enabled: false,
       gst_inclusive: true,
       delivery_fee: 0,
       bulk_discount_qty: 0,
@@ -315,8 +315,8 @@ export default function QrStickersPage() {
       sticker_price: Number(sector.sticker_price ?? 450),
       mrp: Number(sector.mrp ?? 799),
       b2b_price: Number(sector.b2b_price ?? 25),
-      gst_rate: Number(sector.gst_rate ?? 18),
-      gst_enabled: sector.gst_enabled !== false,
+      gst_rate: Number(sector.gst_rate ?? 0),
+      gst_enabled: Boolean(sector.gst_enabled),
       gst_inclusive: sector.gst_inclusive !== false,
       delivery_fee: Number(sector.delivery_fee ?? 0),
       bulk_discount_qty: Number(sector.bulk_discount_qty ?? 0),
@@ -371,7 +371,7 @@ export default function QrStickersPage() {
       sticker_price: Number(sectorForm.sticker_price) || 0,
       mrp: Number(sectorForm.mrp) || 0,
       b2b_price: Number(sectorForm.b2b_price) || 0,
-      gst_rate: Number(sectorForm.gst_rate ?? 18),
+      gst_rate: Number(sectorForm.gst_rate ?? 0),
       gst_enabled: Boolean(sectorForm.gst_enabled),
       gst_inclusive: Boolean(sectorForm.gst_inclusive),
       delivery_fee: Number(sectorForm.delivery_fee || 0),
@@ -663,24 +663,24 @@ export default function QrStickersPage() {
 
         <div className="kpi-card">
           <div className="kpi-icon-row">
-            <div className="kpi-label">Active Tags</div>
+            <div className="kpi-label">Active / Linked Tags</div>
             <div className="kpi-icon" style={{ background: '#ECFDF5', color: '#10B981' }}>
               <QrCode size={18} />
             </div>
           </div>
           <div className="kpi-value" style={{ color: '#059669' }}>{totals.active}</div>
-          <div style={{ fontSize: 12.5, color: '#64748B' }}>Linked to vehicles</div>
+          <div style={{ fontSize: 12.5, color: '#64748B' }}>OTP verified &amp; linked to vehicle</div>
         </div>
 
         <div className="kpi-card">
           <div className="kpi-icon-row">
-            <div className="kpi-label">Ready / Unassigned</div>
+            <div className="kpi-label">Generated / Unassigned</div>
             <div className="kpi-icon" style={{ background: '#FFFBEB', color: '#D97706' }}>
               <Sparkles size={18} />
             </div>
           </div>
           <div className="kpi-value" style={{ color: '#D97706' }}>{totals.pending}</div>
-          <div style={{ fontSize: 12.5, color: '#64748B' }}>Available stock</div>
+          <div style={{ fontSize: 12.5, color: '#64748B' }}>Inactive stock (awaits customer activation)</div>
         </div>
       </div>
 
@@ -809,8 +809,8 @@ export default function QrStickersPage() {
                   }}
                 >
                   <span style={{ color: '#475569', fontWeight: 600 }}>
-                    Total: <strong>{sec.total_stickers || 0}</strong> ({sec.active_stickers || 0} active • {sec.pending_stickers || 0} ready
-                    {Number(sec.deactivated_stickers || 0) > 0 ? ` • ${sec.deactivated_stickers} off` : ''})
+                    Total: <strong>{sec.total_stickers || 0}</strong> ({sec.active_stickers || 0} active • {sec.pending_stickers || 0} unassigned
+                    {Number(sec.deactivated_stickers || 0) > 0 ? ` • ${sec.deactivated_stickers} blocked` : ''})
                   </span>
                   <div style={{ display: 'flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                     <button
@@ -1641,7 +1641,7 @@ export default function QrStickersPage() {
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
                         <span style={{ color: '#059669', fontWeight: 700 }}>{b.active_count || 0} Active</span>
                         <span>•</span>
-                        <span style={{ color: '#D97706', fontWeight: 700 }}>{b.pending_count || 0} Ready</span>
+                        <span style={{ color: '#D97706', fontWeight: 700 }}>{b.pending_count || 0} Unassigned (Inactive)</span>
                       </div>
                     </td>
                     <td>
@@ -1781,9 +1781,9 @@ export default function QrStickersPage() {
             }}
           >
             <option value="">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="pending_registration">Ready / Pending</option>
-            <option value="deactivated">Turned Off</option>
+            <option value="active">Active / Linked</option>
+            <option value="pending_registration">Generated / Unassigned (Inactive)</option>
+            <option value="deactivated">Blocked / Disabled</option>
           </select>
         </div>
 
@@ -1893,7 +1893,7 @@ export default function QrStickersPage() {
                             : 'badge-warning'
                       }`}
                     >
-                      {s.status === 'active' ? 'Active' : s.status === 'deactivated' ? 'Turned Off' : 'Ready'}
+                      {s.status === 'active' ? 'Active / Linked' : s.status === 'deactivated' ? 'Blocked / Disabled' : 'Generated / Unassigned'}
                     </span>
                   </td>
                   <td>

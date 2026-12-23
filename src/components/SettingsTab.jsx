@@ -148,8 +148,8 @@ export default function SettingsTab() {
   // Central Dynamic Pricing & GST Configuration State
   const [pricingForm, setPricingForm] = useState({
     basePrice: localStorage.getItem('sticker_price') || '25',
-    gstEnabled: localStorage.getItem('carfrnd_gst_enabled') !== 'false',
-    gstRate: localStorage.getItem('carfrnd_gst_rate') || '18',
+    gstEnabled: localStorage.getItem('carfrnd_gst_enabled') === 'true',
+    gstRate: localStorage.getItem('carfrnd_gst_rate') || '0',
     customerPrice: localStorage.getItem('carfrnd_customer_price') || '450',
     mrp: localStorage.getItem('carfrnd_mrp') || '799',
     deliveryFee: localStorage.getItem('carfrnd_delivery_fee') || '0',
@@ -255,8 +255,8 @@ export default function SettingsTab() {
         const data = await res.json();
         setPricingForm({
           basePrice: String(data.base_price ?? 25),
-          gstEnabled: data.gst_enabled !== false,
-          gstRate: String(data.gst_rate ?? 18),
+          gstEnabled: Boolean(data.gst_enabled),
+          gstRate: String(data.gst_rate ?? 0),
           customerPrice: String(data.customer_price ?? 450),
           mrp: String(data.mrp ?? 799),
           deliveryFee: String(data.delivery_fee ?? 0),
@@ -265,8 +265,8 @@ export default function SettingsTab() {
         // Cache to localStorage for instant client fallback
         localStorage.setItem('sticker_price', String(data.base_price ?? 25));
         localStorage.setItem('carfrnd_sticker_price', String(data.base_price ?? 25));
-        localStorage.setItem('carfrnd_gst_rate', String(data.gst_rate ?? 18));
-        localStorage.setItem('carfrnd_gst_enabled', String(data.gst_enabled !== false));
+        localStorage.setItem('carfrnd_gst_rate', String(data.gst_rate ?? 0));
+        localStorage.setItem('carfrnd_gst_enabled', String(Boolean(data.gst_enabled)));
         localStorage.setItem('carfrnd_customer_price', String(data.customer_price ?? 450));
         localStorage.setItem('carfrnd_mrp', String(data.mrp ?? 799));
       }
@@ -374,10 +374,41 @@ export default function SettingsTab() {
     }
   };
 
+  const fetchPrivacySettings = async () => {
+    try {
+      const res = await fetch(API_ENDPOINTS.privacySettings);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+          setPrivacyConfig((prev) => ({ ...prev, ...data }));
+        }
+      }
+    } catch (err) {
+      console.warn('Could not load privacy settings:', err);
+    }
+  };
+
+  const handleSavePrivacySettings = async (nextOverride = null, noticeText = 'Privacy settings saved to database.') => {
+    const payload = nextOverride || privacyConfig;
+    try {
+      const res = await fetch(API_ENDPOINTS.privacySettings, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        showNoticeMessage(noticeText);
+      }
+    } catch (err) {
+      console.warn('Failed saving privacy settings:', err);
+    }
+  };
+
   useEffect(() => {
     fetchReasons();
     fetchPricingSettings();
     fetchPaymentSettings();
+    fetchPrivacySettings();
   }, []);
 
   const handleOpenAddModal = () => {
@@ -794,7 +825,12 @@ export default function SettingsTab() {
                 <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Replace real phone numbers with virtual proxy IDs for all bystander web scans</div>
               </div>
               <button 
-                onClick={() => setPrivacyConfig(p => ({ ...p, maskNumbers: !p.maskNumbers }))}
+                type="button"
+                onClick={() => {
+                  const next = { ...privacyConfig, maskNumbers: !privacyConfig.maskNumbers };
+                  setPrivacyConfig(next);
+                  handleSavePrivacySettings(next, `Mobile number masking ${next.maskNumbers ? 'enabled' : 'disabled'}.`);
+                }}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: privacyConfig.maskNumbers ? '#10B981' : '#94A3B8' }}
               >
                 {privacyConfig.maskNumbers ? <ToggleRight size={32} /> : <ToggleLeft size={32} />}
@@ -808,7 +844,12 @@ export default function SettingsTab() {
                 <div style={{ fontSize: '0.78rem', color: '#64748B' }}>Dispatch high-priority WhatsApp template message when bystander chooses parking alert</div>
               </div>
               <button 
-                onClick={() => setPrivacyConfig(p => ({ ...p, allowWhatsAppNotification: !p.allowWhatsAppNotification }))}
+                type="button"
+                onClick={() => {
+                  const next = { ...privacyConfig, allowWhatsAppNotification: !privacyConfig.allowWhatsAppNotification };
+                  setPrivacyConfig(next);
+                  handleSavePrivacySettings(next, `Instant emergency dispatch ${next.allowWhatsAppNotification ? 'enabled' : 'disabled'}.`);
+                }}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: privacyConfig.allowWhatsAppNotification ? '#10B981' : '#94A3B8' }}
               >
                 {privacyConfig.allowWhatsAppNotification ? <ToggleRight size={32} /> : <ToggleLeft size={32} />}
@@ -831,7 +872,7 @@ export default function SettingsTab() {
           </div>
 
           <div style={{ marginTop: 24, display: 'flex', justifyContent: 'flex-end' }}>
-            <button className="btn-primary" onClick={() => showNoticeMessage('Privacy settings saved to gateway.')}>
+            <button type="button" className="btn-primary" onClick={() => handleSavePrivacySettings()}>
               <Save size={16} />
               <span>Save Gateway Settings</span>
             </button>
