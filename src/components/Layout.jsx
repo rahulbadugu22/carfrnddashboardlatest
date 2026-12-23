@@ -33,6 +33,7 @@ export default function Layout({ children }) {
   const { user, logout, hasPermission, hasAnyPermission } = useAuth();
   const navigate = useNavigate();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
 
   const handleSignOut = () => {
     logout();
@@ -148,8 +149,24 @@ export default function Layout({ children }) {
     },
   ].filter((sec) => sec.items.length > 0);
 
+  const handleCloseSidebar = () => {
+    if (window.innerWidth <= 960) {
+      setMobileNavOpen(false);
+    } else {
+      setDesktopSidebarOpen(false);
+    }
+  };
+
+  const handleToggleSidebar = () => {
+    if (window.innerWidth <= 960) {
+      setMobileNavOpen((prev) => !prev);
+    } else {
+      setDesktopSidebarOpen((prev) => !prev);
+    }
+  };
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell${desktopSidebarOpen ? '' : ' sidebar-collapsed'}`}>
       {mobileNavOpen && (
         <div
           className="sidebar-backdrop"
@@ -158,18 +175,19 @@ export default function Layout({ children }) {
         />
       )}
 
-      <aside className={`sidebar${mobileNavOpen ? ' open' : ''}`}>
+      <aside className={`sidebar${mobileNavOpen ? ' open' : ''}${desktopSidebarOpen ? '' : ' desktop-closed'}`}>
         <div className="brand">
           <img src="/carfrndlogo.png" alt="CarFrnd" className="brand-logo-img" />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             <span className="brand-pill">Portal</span>
             <button
               type="button"
               className="sidebar-close-btn"
-              onClick={() => setMobileNavOpen(false)}
+              onClick={handleCloseSidebar}
+              title="Close sidebar"
               aria-label="Close navigation menu"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           </div>
         </div>
@@ -229,11 +247,12 @@ export default function Layout({ children }) {
           <div className="topbar-left">
             <button
               type="button"
-              className="mobile-menu-toggle"
-              onClick={() => setMobileNavOpen(true)}
-              aria-label="Open navigation menu"
+              className="sidebar-toggle-btn"
+              onClick={handleToggleSidebar}
+              title={desktopSidebarOpen ? 'Hide menu' : 'Open menu'}
+              aria-label="Toggle navigation menu"
             >
-              <Menu size={20} />
+              <Menu size={19} />
             </button>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: 15.5, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
