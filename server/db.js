@@ -192,6 +192,27 @@ export async function initDatabase(options = {}) {
 
   const pool = new Pool(config);
 
+  if (!options.forceMigrate && process.env.FORCE_DB_MIGRATE !== 'true') {
+    try {
+      const ready = await pool.query(`
+        SELECT
+          to_regclass('public.users') IS NOT NULL
+          AND to_regclass('public.qr_batches') IS NOT NULL
+          AND to_regclass('public.otp_sms_logs') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM users LIMIT 1)
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'customer_accounts' AND column_name = 'towing_alerts_enabled'
+          ) AS is_ready
+      `);
+      if (ready.rows[0]?.is_ready) {
+        return pool;
+      }
+    } catch {
+      // Fall through to full DDL & seed initialization
+    }
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS apartments (
       id SERIAL PRIMARY KEY,
@@ -868,15 +889,18 @@ export async function resetDatabaseForTests(pool) {
 }
 
 async function seedInitialData(pool, { includeSampleData = false } = {}) {
-  for (const perm of PERMISSION_CATALOG) {
-    await pool.query(
-      `INSERT INTO permissions (key, label, category, description)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (key) DO UPDATE
-       SET label = EXCLUDED.label, category = EXCLUDED.category, description = EXCLUDED.description`,
-      [perm.key, perm.label, perm.category, perm.description]
-    );
-  }
+  await pool.query(
+    `INSERT INTO permissions (key, label, category, description)
+     SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[])
+     ON CONFLICT (key) DO UPDATE
+     SET label = EXCLUDED.label, category = EXCLUDED.category, description = EXCLUDED.description`,
+    [
+      PERMISSION_CATALOG.map((p) => p.key),
+      PERMISSION_CATALOG.map((p) => p.label),
+      PERMISSION_CATALOG.map((p) => p.category),
+      PERMISSION_CATALOG.map((p) => p.description),
+    ]
+  );
 
   for (const tmpl of ROLE_TEMPLATES) {
     await pool.query(
@@ -892,13 +916,11 @@ async function seedInitialData(pool, { includeSampleData = false } = {}) {
     ).rows[0];
 
     if (countRow.cnt === 0 || tmpl.key === 'super_admin') {
-      for (const permKey of tmpl.permissions) {
-        await pool.query(
-          `INSERT INTO role_permissions (role_id, permission_key)
-           VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-          [roleRow.id, permKey]
-        );
-      }
+      await pool.query(
+        `INSERT INTO role_permissions (role_id, permission_key)
+         SELECT $1, UNNEST($2::text[]) ON CONFLICT DO NOTHING`,
+        [roleRow.id, tmpl.permissions]
+      );
     }
   }
 

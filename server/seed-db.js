@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { initDatabase } from './db.js';
 
-const pool = await initDatabase();
+const pool = await initDatabase({ forceMigrate: true });
 const tables = await pool.query(`
   SELECT
     (SELECT COUNT(*)::int FROM users) AS users_count,

@@ -3,24 +3,49 @@ import { api, getStoredToken, setStoredToken } from '../api';
 
 const AuthContext = createContext(null);
 
+const USER_CACHE_KEY = 'carfrnd_dashboard_user_cache';
+
+function readCachedUser() {
+  try {
+    const token = getStoredToken();
+    if (!token) return null;
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(u) {
+  try {
+    if (u) localStorage.setItem(USER_CACHE_KEY, JSON.stringify(u));
+    else localStorage.removeItem(USER_CACHE_KEY);
+  } catch {}
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(() => readCachedUser());
+  const [loading, setLoading] = useState(() => Boolean(getStoredToken()) && !readCachedUser());
 
   const refreshUser = useCallback(async () => {
     const token = getStoredToken();
     if (!token) {
+      writeCachedUser(null);
       setUser(null);
       setLoading(false);
       return null;
     }
     try {
       const data = await api.me();
+      writeCachedUser(data.user);
       setUser(data.user);
       return data.user;
-    } catch {
-      setStoredToken('');
-      setUser(null);
+    } catch (err) {
+      if (err?.status === 401 || err?.status === 403 || !readCachedUser()) {
+        setStoredToken('');
+        writeCachedUser(null);
+        setUser(null);
+      }
       return null;
     } finally {
       setLoading(false);
@@ -34,12 +59,14 @@ export function AuthProvider({ children }) {
   const login = async (identifier, password) => {
     const data = await api.login(identifier, password);
     setStoredToken(data.token);
+    writeCachedUser(data.user);
     setUser(data.user);
     return data.user;
   };
 
   const logout = () => {
     setStoredToken('');
+    writeCachedUser(null);
     setUser(null);
   };
 
