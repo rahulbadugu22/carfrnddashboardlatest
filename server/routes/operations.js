@@ -735,7 +735,12 @@ export function createOperationsRouter(db) {
         isExistingUser: Boolean(existingAcc || existingCust),
       });
     } catch (err) {
-      res.status(500).json({ error: err.message || 'Failed to send OTP' });
+      res.status(err.statusCode || 500).json({
+        error: err.message || 'Failed to send OTP',
+        ...(err.code ? { code: err.code } : {}),
+        ...(err.retryAfterSeconds ? { retryAfterSeconds: err.retryAfterSeconds, resendAfterSeconds: err.retryAfterSeconds } : {}),
+        ...(err.expiresAt ? { expiresAt: err.expiresAt } : {}),
+      });
     }
   };
   router.post('/customer/auth/send-otp', handleSendCustomerOtp);

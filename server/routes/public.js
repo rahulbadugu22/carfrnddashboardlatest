@@ -236,12 +236,20 @@ export function createPublicRouter(db) {
       vehicle_model: String(vehicle_model).trim(),
     };
 
-    const otpResult = await createRegistrationOtp(db, stickerId, normalizedPhone, payload);
-    res.json({
-      ok: true,
-      message: `OTP sent to ${normalizedPhone}. Verify OTP to activate Sticker #${stickerId}.`,
-      ...otpResult,
-    });
+    try {
+      const otpResult = await createRegistrationOtp(db, stickerId, normalizedPhone, payload);
+      return res.json({
+        ok: true,
+        message: `OTP sent to ${normalizedPhone}. Valid for ${otpResult.expires_in_seconds}s.`,
+        ...otpResult,
+      });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({
+        error: err.message || 'Failed to send OTP.',
+        ...(err.code ? { code: err.code } : {}),
+        ...(err.retryAfterSeconds ? { retryAfterSeconds: err.retryAfterSeconds, resendAfterSeconds: err.retryAfterSeconds } : {}),
+      });
+    }
   });
 
   router.post('/qr/:stickerId/verify-otp', async (req, res) => {

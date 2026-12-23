@@ -1508,7 +1508,7 @@ export default function QrStickersPage() {
             style={{
               marginTop: 14,
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
               gap: 16,
               maxHeight: 540,
               overflowY: 'auto',
@@ -1554,7 +1554,7 @@ export default function QrStickersPage() {
               </p>
             </div>
           </div>
-          <div style={{ position: 'relative', minWidth: 260 }}>
+          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 360, width: '100%' }}>
             <Search
               size={15}
               style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }}
@@ -2285,14 +2285,7 @@ export default function QrStickersPage() {
                       gap: 10,
                     }}
                   >
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'minmax(150px, 1.4fr) minmax(135px, 1fr) minmax(130px, 1fr) auto',
-                        gap: 8,
-                        alignItems: 'end',
-                      }}
-                    >
+                    <div className="sector-field-row">
                       <div className="field">
                         <label>Field Label *</label>
                         <input

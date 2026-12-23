@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Menu,
   MessageSquareWarning,
   Network,
   PackageCheck,
@@ -24,12 +25,14 @@ import {
   UserCheck,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function Layout({ children }) {
   const { user, logout, hasPermission, hasAnyPermission } = useAuth();
   const navigate = useNavigate();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const handleSignOut = () => {
     logout();
@@ -147,10 +150,28 @@ export default function Layout({ children }) {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      {mobileNavOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside className={`sidebar${mobileNavOpen ? ' open' : ''}`}>
         <div className="brand">
           <img src="/carfrndlogo.png" alt="CarFrnd" className="brand-logo-img" />
-          <span className="brand-pill">Portal</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="brand-pill">Portal</span>
+            <button
+              type="button"
+              className="sidebar-close-btn"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation menu"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <nav>
@@ -164,6 +185,7 @@ export default function Layout({ children }) {
                     key={item.to}
                     to={item.to}
                     end={item.to === '/' || Boolean(item.exact)}
+                    onClick={() => setMobileNavOpen(false)}
                     className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
                   >
                     <Icon size={17} />
@@ -205,11 +227,21 @@ export default function Layout({ children }) {
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-left">
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 15.5, color: '#0F172A' }}>{user?.full_name}</div>
-              <div style={{ fontSize: 12, color: '#64748B' }}>
+            <button
+              type="button"
+              className="mobile-menu-toggle"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              <Menu size={20} />
+            </button>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 15.5, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {user?.full_name}
+              </div>
+              <div style={{ fontSize: 12, color: '#64748B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 @{user?.username}
-                {user?.phone ? ` • Mobile: ${user.phone}` : ''}
+                {user?.phone ? ` • ${user.phone}` : ''}
               </div>
             </div>
           </div>

@@ -3,9 +3,34 @@ import { normalizePhone } from '../utils/helpers.js';
 
 export async function createRegistrationOtp(db, stickerId, phone, payload) {
   const normalizedPhone = normalizePhone(phone);
+  const expirySeconds = Math.max(30, Number(process.env.OTP_EXPIRY_SECONDS || 120));
+  const cooldownSeconds = Math.max(5, Number(process.env.OTP_RESEND_COOLDOWN_SECONDS || 30));
+
+  const latestOtp = (
+    await db.query(
+      `SELECT id, created_at, expires_at
+       FROM otp_verifications
+       WHERE sticker_id = $1 AND phone = $2 AND verified_at IS NULL
+       ORDER BY id DESC LIMIT 1`,
+      [stickerId, normalizedPhone]
+    )
+  ).rows[0];
+
+  if (latestOtp?.created_at) {
+    const elapsedMs = Date.now() - new Date(latestOtp.created_at).getTime();
+    const cooldownMs = cooldownSeconds * 1000;
+    if (elapsedMs >= 0 && elapsedMs < cooldownMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
+      const err = new Error(`Please wait ${retryAfterSeconds}s before requesting another OTP.`);
+      err.statusCode = 429;
+      err.code = 'OTP_COOLDOWN';
+      err.retryAfterSeconds = retryAfterSeconds;
+      throw err;
+    }
+  }
+
   const otpCode = String(crypto.randomInt(100000, 999999));
-  const expiryMinutes = Number(process.env.OTP_EXPIRY_MINUTES || 10);
-  const expiresAt = new Date(Date.now() + expiryMinutes * 60 * 1000).toISOString();
+  const expiresAt = new Date(Date.now() + expirySeconds * 1000).toISOString();
 
   await db.query(
     `DELETE FROM otp_verifications WHERE sticker_id = $1 AND phone = $2 AND verified_at IS NULL`,
@@ -45,6 +70,8 @@ export async function createRegistrationOtp(db, stickerId, phone, payload) {
     otp_id: insertRes.rows[0].id,
     phone: normalizedPhone,
     expires_at: expiresAt,
+    expires_in_seconds: expirySeconds,
+    resend_after_seconds: cooldownSeconds,
     sandbox_mode: sandboxMode,
     ...(sandboxMode ? { demo_otp: otpCode } : {}),
   };
