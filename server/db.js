@@ -203,6 +203,10 @@ export async function initDatabase(options = {}) {
           AND EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'customer_accounts' AND column_name = 'towing_alerts_enabled'
+          )
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'customer_orders' AND column_name = 'account_phone'
           ) AS is_ready
       `);
       if (ready.rows[0]?.is_ready) {
@@ -813,6 +817,8 @@ export async function initDatabase(options = {}) {
     ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12,2) NOT NULL DEFAULT 0;
     ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS gst_amount NUMERIC(12,2) NOT NULL DEFAULT 0;
     ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0;
+    ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS account_phone TEXT NOT NULL DEFAULT '';
+    ALTER TABLE customer_orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
     ALTER TABLE qr_batches ADD COLUMN IF NOT EXISTS sector_id INTEGER REFERENCES sectors(id) ON DELETE SET NULL;
     ALTER TABLE qr_batches ADD COLUMN IF NOT EXISTS sector_name TEXT NOT NULL DEFAULT '';

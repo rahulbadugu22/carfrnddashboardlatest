@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import { verifyToken } from '../auth.js';
 import { withTransaction } from '../db.js';
 import {
   calculateSectorPricing,
@@ -12,6 +13,14 @@ import {
 
 export function createCommerceRouter(db) {
   const router = express.Router();
+
+  const getCustomerPhoneFromReq = (req) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const decoded = verifyToken(token);
+    if (!decoded || !decoded.customerPhone) return '';
+    return String(decoded.customerPhone).replace(/\D/g, '').slice(-10);
+  };
 
   // Helper: read active Razorpay credentials from DB (or Vercel env overrides if DB still holds unverified placeholder)
   async function getRazorpayConfig() {
@@ -120,6 +129,13 @@ export function createCommerceRouter(db) {
   });
 
   router.post('/payments/create-order', async (req, res) => {
+    const authPhone = getCustomerPhoneFromReq(req);
+    if (!authPhone) {
+      return res.status(401).json({
+        error: 'Please sign in with your mobile number before placing an order.',
+        code: 'CUSTOMER_AUTH_REQUIRED',
+      });
+    }
     const b = req.body || {};
     const buyerName = String(b.name || '').trim();
     const buyerPhone = normalizePhone(b.phone || '').slice(-10);
@@ -233,6 +249,13 @@ export function createCommerceRouter(db) {
   });
 
   router.post('/payments/verify', async (req, res) => {
+    const authPhone = getCustomerPhoneFromReq(req);
+    if (!authPhone) {
+      return res.status(401).json({
+        error: 'Please sign in with your mobile number to verify and place your order.',
+        code: 'CUSTOMER_AUTH_REQUIRED',
+      });
+    }
     const b = req.body || {};
     const rzpOrderId = String(b.razorpay_order_id || '').trim();
     const rzpPaymentId = String(b.razorpay_payment_id || '').trim();
@@ -302,18 +325,19 @@ export function createCommerceRouter(db) {
 
       const inserted = await client.query(
         `INSERT INTO customer_orders (
-          order_id, razorpay_order_id, razorpay_payment_id, name, phone, email,
+          order_id, razorpay_order_id, razorpay_payment_id, name, phone, account_phone, email,
           vehicle_no, quantity, unit_price, total_price, address, tracking_number,
           primary_serial, serial_numbers_json, sector_id, sector_code, sector_name,
-          discount_amount, gst_amount, delivery_fee, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16, $17, $18, $19, $20, 'Confirmed')
+          discount_amount, gst_amount, delivery_fee, status, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, $17, $18, $19, $20, $21, 'Confirmed', NOW())
         RETURNING *`,
         [
           orderId,
           rzpOrderId,
           rzpPaymentId,
           cleanName,
-          cleanPhone || String(b.phone || ''),
+          cleanPhone || authPhone || String(b.phone || ''),
+          authPhone || cleanPhone,
           cleanEmail,
           cleanVehicle,
           qty,
@@ -332,7 +356,8 @@ export function createCommerceRouter(db) {
         ]
       );
 
-      if (cleanPhone.length === 10) {
+      const accountOwnerPhone = authPhone || cleanPhone;
+      if (accountOwnerPhone.length === 10) {
         const cityGuess = cleanAddress.split(',').slice(-2, -1)[0]?.trim() || '';
         await client.query(
           `INSERT INTO customer_accounts (phone, name, email, city)
@@ -342,7 +367,7 @@ export function createCommerceRouter(db) {
              email = COALESCE(NULLIF(EXCLUDED.email, ''), customer_accounts.email),
              city = COALESCE(NULLIF(EXCLUDED.city, ''), customer_accounts.city),
              updated_at = NOW()`,
-          [cleanPhone, cleanName, cleanEmail, cityGuess]
+          [accountOwnerPhone, cleanName, cleanEmail, cityGuess]
         );
       }
 
@@ -411,12 +436,21 @@ export function createCommerceRouter(db) {
       status: r.status,
       date: r.created_at ? new Date(r.created_at).toLocaleString('en-IN') : '',
       createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
       created_at: r.created_at,
     }));
     res.json({ ok: true, success: true, orders });
   });
 
   router.get('/customer/orders/track/:query', async (req, res) => {
+    const authPhone = getCustomerPhoneFromReq(req);
+    if (!authPhone) {
+      return res.status(401).json({
+        error: 'Please sign in with your mobile number to track your orders.',
+        code: 'CUSTOMER_AUTH_REQUIRED',
+      });
+    }
+
     const raw = String(req.params.query || '').trim();
     const cleanPhone = raw.replace(/\D/g, '').slice(-10);
     const upper = raw.toUpperCase();
@@ -425,18 +459,24 @@ export function createCommerceRouter(db) {
     const rows = (
       await db.query(
         `SELECT * FROM customer_orders
-         WHERE UPPER(order_id) = $1
+         WHERE (
+           RIGHT(REGEXP_REPLACE(COALESCE(account_phone, ''), '\\D', '', 'g'), 10) = $4
+           OR RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $4
+         )
+         AND (
+           UPPER(order_id) = $1
             OR UPPER(order_id) = $2
             OR UPPER(tracking_number) = $1
             OR UPPER(primary_serial) = $1
             OR ($3 != '' AND RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $3)
+         )
          ORDER BY id DESC LIMIT 1`,
-        [upper, withPrefix, cleanPhone.length === 10 ? cleanPhone : '']
+        [upper, withPrefix, cleanPhone.length === 10 ? cleanPhone : '', authPhone]
       )
     ).rows;
 
     if (!rows[0]) {
-      return res.status(404).json({ error: 'No matching order found for that Order ID, Tracking No, Serial No, or Phone.' });
+      return res.status(404).json({ error: 'No matching order found under your signed-in CarFrnd account.' });
     }
     const r = rows[0];
     res.json({
@@ -451,6 +491,7 @@ export function createCommerceRouter(db) {
         email: r.email || '',
         vehicleNo: r.vehicle_no,
         quantity: r.quantity,
+        unitPrice: Number(r.unit_price),
         totalPrice: Number(r.total_price),
         address: r.address,
         trackingNumber: r.tracking_number,
@@ -459,6 +500,7 @@ export function createCommerceRouter(db) {
         serialNumbers: Array.isArray(r.serial_numbers_json) ? r.serial_numbers_json : [],
         status: r.status,
         createdAt: r.created_at,
+        updatedAt: r.updated_at || r.created_at,
       },
     });
   });
@@ -496,13 +538,47 @@ export function createCommerceRouter(db) {
   });
 
   router.patch('/customer/orders/:id/status', async (req, res) => {
-    const { status } = req.body || {};
+    const body = req.body || {};
+    const status = body.status !== undefined ? String(body.status).trim() : null;
+    const trackingNumberRaw = body.trackingNumber ?? body.tracking_number;
+    const trackingNumber = trackingNumberRaw !== undefined ? String(trackingNumberRaw).trim() : null;
+
     const updated = await db.query(
-      `UPDATE customer_orders SET status = $1 WHERE id = $2 RETURNING *`,
-      [String(status || 'Dispatched'), Number(req.params.id)]
+      `UPDATE customer_orders
+       SET status = COALESCE(NULLIF($1, ''), status),
+           tracking_number = COALESCE(NULLIF($2, ''), tracking_number),
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [status, trackingNumber, Number(req.params.id)]
     );
     if (!updated.rows[0]) return res.status(404).json({ error: 'Order not found.' });
-    res.json({ ok: true, success: true, order: updated.rows[0] });
+    const r = updated.rows[0];
+    res.json({
+      ok: true,
+      success: true,
+      order: {
+        id: r.id,
+        orderId: r.order_id,
+        paymentId: r.razorpay_payment_id,
+        paymentStatus: r.razorpay_payment_id ? 'PAID' : 'PENDING',
+        name: r.name,
+        phone: r.phone,
+        email: r.email || '',
+        vehicleNo: r.vehicle_no,
+        quantity: r.quantity,
+        unitPrice: Number(r.unit_price),
+        totalPrice: Number(r.total_price),
+        address: r.address,
+        trackingNumber: r.tracking_number,
+        primarySerial: r.primary_serial || '',
+        serialNumber: r.primary_serial || '',
+        serialNumbers: Array.isArray(r.serial_numbers_json) ? r.serial_numbers_json : [],
+        status: r.status,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at || r.created_at,
+      },
+    });
   });
 
   // ── Website "Notify Me" / Waitlist Subscribers ─────────────────────────────

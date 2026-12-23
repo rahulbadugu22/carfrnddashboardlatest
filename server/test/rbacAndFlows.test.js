@@ -2,6 +2,7 @@ import 'dotenv/config';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { createApp } from '../app.js';
 import { resetDatabaseForTests } from '../db.js';
 import { UNAUTHORIZED_APARTMENT_ERROR } from '../routes/security.js';
@@ -34,6 +35,7 @@ async function login(identifier, password) {
 test.before(async () => {
   process.env.OTP_SANDBOX_MODE = 'true';
   process.env.EXOTEL_SANDBOX_MODE = 'true';
+  process.env.RAZORPAY_SIMULATION_MODE = 'true';
   const { app, db } = await createApp({ database: 'carfrndwebsite_test_db' });
   dbPool = db;
   await resetDatabaseForTests(dbPool);
@@ -329,4 +331,123 @@ test('4. Super Admin Full User Access Control: Dashboards, Removing Permissions,
   assert.equal(reassign.status, 200);
   assert.equal(reassign.data.sticker.status, 'active');
   assert.equal(reassign.data.sticker.vehicle_reg_number, 'KA02NN7788');
+});
+
+test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard Status Sync', async () => {
+  // 1) Unsigned visitors cannot place orders or track orders
+  const unauthOrder = await req('/api/payments/create-order', {
+    method: 'POST',
+    body: {
+      name: 'Rahul Test',
+      phone: '9876501234',
+      vehicleNo: 'MH01PO0987',
+      address: '201 3rd cross benguluru 560001',
+      quantity: 1,
+    },
+  });
+  assert.equal(unauthOrder.status, 401);
+
+  const unauthTrack = await req('/api/customer/orders/track/CF-123456');
+  assert.equal(unauthTrack.status, 401);
+
+  // 2) Customer 1 signs in via OTP + register-profile
+  const custOtp = await req('/api/customer/auth/send-otp', {
+    method: 'POST',
+    body: { phone: '9876501234' },
+  });
+  assert.equal(custOtp.status, 200);
+  assert.ok(custOtp.data.demo_otp);
+
+  const custVer = await req('/api/customer/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: '9876501234', otp: custOtp.data.demo_otp },
+  });
+  assert.equal(custVer.status, 200);
+
+  const reg1 = await req('/api/customer/auth/register-profile', {
+    method: 'POST',
+    body: { phone: '9876501234', name: 'Rahul Test', city: 'Bengaluru', email: 'rahul@test.com' },
+  });
+  assert.equal(reg1.status, 200);
+  const cust1Token = reg1.data.token;
+  assert.ok(cust1Token);
+
+  // 3) Signed-in Customer 1 creates & verifies Razorpay order
+  const created = await req('/api/payments/create-order', {
+    method: 'POST',
+    token: cust1Token,
+    body: {
+      name: 'Rahul Test',
+      phone: '9876501234',
+      email: 'rahul@test.com',
+      vehicleNo: 'MH01PO0987',
+      address: '201 3rd cross benguluru 560001',
+      quantity: 2,
+    },
+  });
+  assert.equal(created.status, 200);
+  assert.ok(created.data.orderId);
+
+  const sigSecret = process.env.RAZORPAY_KEY_SECRET || '';
+  const testPaymentId = 'pay_test_sync_001';
+  const rzpSig = sigSecret
+    ? crypto.createHmac('sha256', sigSecret).update(`${created.data.orderId}|${testPaymentId}`).digest('hex')
+    : '';
+
+  const verified = await req('/api/payments/verify', {
+    method: 'POST',
+    token: cust1Token,
+    body: {
+      razorpay_order_id: created.data.orderId,
+      razorpay_payment_id: testPaymentId,
+      razorpay_signature: rzpSig,
+      name: 'Rahul Test',
+      phone: '9876501234',
+      email: 'rahul@test.com',
+      vehicleNo: 'MH01PO0987',
+      address: '201 3rd cross benguluru 560001',
+      quantity: 2,
+    },
+  });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.data.success, true);
+  const placedOrder = verified.data.order;
+  assert.equal(placedOrder.status, 'Confirmed');
+
+  // 4) Customer 2 cannot track Customer 1's order
+  const reg2 = await req('/api/customer/auth/register-profile', {
+    method: 'POST',
+    body: { phone: '9988776600', name: 'Other Customer', city: 'Mumbai' },
+  });
+  assert.equal(reg2.status, 200);
+  const blockedOtherTrack = await req(`/api/customer/orders/track/${placedOrder.orderId}`, {
+    token: reg2.data.token,
+  });
+  assert.equal(blockedOtherTrack.status, 404);
+
+  // 5) Admin updates order tracking status & tracking number on Dashboard
+  const adminPatch = await req(`/api/customer/orders/${placedOrder.id}/status`, {
+    method: 'PATCH',
+    body: { status: 'Dispatched', trackingNumber: 'AWB-BLUE-9988' },
+  });
+  assert.equal(adminPatch.status, 200);
+  assert.equal(adminPatch.data.order.status, 'Dispatched');
+  assert.equal(adminPatch.data.order.trackingNumber, 'AWB-BLUE-9988');
+
+  // 6) Updated status & tracking number reflect immediately in Customer 1's account (/orders/my, /auth/me, /track)
+  const myOrders = await req('/api/customer/orders/my', { token: cust1Token });
+  assert.equal(myOrders.status, 200);
+  assert.equal(myOrders.data.orders.length, 1);
+  assert.equal(myOrders.data.orders[0].status, 'Dispatched');
+  assert.equal(myOrders.data.orders[0].trackingNumber, 'AWB-BLUE-9988');
+
+  const meRes = await req('/api/customer/auth/me', { token: cust1Token });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.data.customer.orders[0].status, 'Dispatched');
+  assert.equal(meRes.data.customer.orders[0].trackingNumber, 'AWB-BLUE-9988');
+
+  const trackOwn = await req(`/api/customer/orders/track/${placedOrder.orderId}`, { token: cust1Token });
+  assert.equal(trackOwn.status, 200);
+  assert.equal(trackOwn.data.order.status, 'Dispatched');
+  assert.equal(trackOwn.data.order.trackingNumber, 'AWB-BLUE-9988');
 });

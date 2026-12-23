@@ -392,6 +392,8 @@ export default function OrdersTab({ initialTab = 'orders' }) {
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [customerPaymentFilter, setCustomerPaymentFilter] = useState('ALL');
   const [copiedPayId, setCopiedPayId] = useState(null);
+  const [editingTrackingOrderId, setEditingTrackingOrderId] = useState(null);
+  const [trackingDraft, setTrackingDraft] = useState('');
   const [previewQrId, setPreviewQrId] = useState(null);
   const [approvedOutlets, setApprovedOutlets] = useState([]);
 
@@ -2410,9 +2412,101 @@ export default function OrdersTab({ initialTab = 'orders' }) {
                               )}
                             </td>
                             <td style={{ padding: '14px 18px' }}>
-                              <div style={{ fontSize: '0.78rem', color: '#475569', fontFamily: 'monospace' }}>
-                                {ord.trackingNumber || 'TRK-PENDING'}
-                              </div>
+                              {editingTrackingOrderId === ord.id ? (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  <input
+                                    type="text"
+                                    value={trackingDraft}
+                                    onChange={(e) => setTrackingDraft(e.target.value.toUpperCase())}
+                                    placeholder="TRK / AWB No."
+                                    style={{
+                                      width: 120,
+                                      fontSize: '0.74rem',
+                                      fontFamily: 'monospace',
+                                      padding: '4px 6px',
+                                      borderRadius: 6,
+                                      border: '1px solid #94A3B8',
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const nextTrk = trackingDraft.trim();
+                                      if (!nextTrk) return;
+                                      try {
+                                        const r = await fetch(API_ENDPOINTS.customerOrderStatus(ord.id), {
+                                          method: 'PATCH',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({ trackingNumber: nextTrk }),
+                                        });
+                                        if (r.ok) {
+                                          const d = await r.json().catch(() => ({}));
+                                          const updatedTrk = d.order?.trackingNumber || nextTrk;
+                                          setCustomerOrders((prev) =>
+                                            prev.map((o) => (o.id === ord.id ? { ...o, trackingNumber: updatedTrk } : o))
+                                          );
+                                          setEditingTrackingOrderId(null);
+                                          showToast(`Tracking number updated to ${updatedTrk}`);
+                                        }
+                                      } catch (err) {
+                                        console.error(err);
+                                      }
+                                    }}
+                                    style={{
+                                      background: '#059669',
+                                      color: '#FFF',
+                                      border: 'none',
+                                      borderRadius: 6,
+                                      padding: '4px 8px',
+                                      fontSize: '0.72rem',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingTrackingOrderId(null)}
+                                    style={{
+                                      background: '#F1F5F9',
+                                      color: '#475569',
+                                      border: 'none',
+                                      borderRadius: 6,
+                                      padding: '4px 6px',
+                                      fontSize: '0.72rem',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <div style={{ fontSize: '0.78rem', color: '#475569', fontFamily: 'monospace', fontWeight: 700 }}>
+                                    {ord.trackingNumber || 'TRK-PENDING'}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingTrackingOrderId(ord.id);
+                                      setTrackingDraft(ord.trackingNumber || '');
+                                    }}
+                                    style={{
+                                      background: '#F8FAFC',
+                                      border: '1px solid #E2E8F0',
+                                      borderRadius: 5,
+                                      padding: '2px 6px',
+                                      fontSize: '0.68rem',
+                                      fontWeight: 700,
+                                      color: '#475569',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+                                </div>
+                              )}
                             </td>
                             <td style={{ padding: '14px 18px', maxWidth: 240 }}>
                               <div style={{
@@ -2430,15 +2524,22 @@ export default function OrdersTab({ initialTab = 'orders' }) {
                                 onChange={async (e) => {
                                   const nextStatus = e.target.value;
                                   try {
-                                    await fetch(`${API_ENDPOINTS.customerOrders}/${ord.id}/status`, {
+                                    const res = await fetch(API_ENDPOINTS.customerOrderStatus(ord.id), {
                                       method: 'PATCH',
                                       headers: { 'Content-Type': 'application/json' },
                                       body: JSON.stringify({ status: nextStatus }),
                                     });
-                                    setCustomerOrders((prev) =>
-                                      prev.map((o) => (o.id === ord.id ? { ...o, status: nextStatus } : o))
-                                    );
-                                    showToast(`Order ${ord.orderId} updated to ${nextStatus}`);
+                                    if (res.ok) {
+                                      const data = await res.json().catch(() => ({}));
+                                      setCustomerOrders((prev) =>
+                                        prev.map((o) =>
+                                          o.id === ord.id
+                                            ? { ...o, status: data.order?.status || nextStatus, updatedAt: data.order?.updatedAt }
+                                            : o
+                                        )
+                                      );
+                                      showToast(`Order ${ord.orderId} updated to ${nextStatus} — synced to Customer Account`);
+                                    }
                                   } catch (err) {
                                     console.error(err);
                                   }

@@ -874,6 +874,37 @@ export function createOperationsRouter(db) {
         [clean]
       )
     ).rows;
+    const orders = (
+      await db.query(
+        `SELECT * FROM customer_orders
+         WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1
+            OR RIGHT(REGEXP_REPLACE(COALESCE(account_phone, ''), '\\D', '', 'g'), 10) = $1
+         ORDER BY id DESC`,
+        [clean]
+      )
+    ).rows.map((r) => ({
+      id: r.id,
+      orderId: r.order_id,
+      paymentId: r.razorpay_payment_id,
+      paymentStatus: r.razorpay_payment_id ? 'PAID' : 'PENDING',
+      name: r.name,
+      phone: r.phone,
+      email: r.email || '',
+      vehicleNo: r.vehicle_no,
+      quantity: r.quantity,
+      unitPrice: Number(r.unit_price),
+      totalPrice: Number(r.total_price),
+      address: r.address,
+      trackingNumber: r.tracking_number,
+      primarySerial: r.primary_serial || '',
+      serialNumber: r.primary_serial || '',
+      serialNumbers: Array.isArray(r.serial_numbers_json) ? r.serial_numbers_json : [],
+      sectorCode: r.sector_code || 'WEB',
+      sectorName: r.sector_name || 'Website Orders',
+      status: r.status,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
+    }));
     res.json({
       success: true,
       customer: {
@@ -885,6 +916,7 @@ export function createOperationsRouter(db) {
         call_forwarding_enabled: acc?.call_forwarding_enabled !== false,
         towing_alerts_enabled: acc?.towing_alerts_enabled !== false,
         vehicles,
+        orders,
       },
     });
   });
@@ -945,6 +977,7 @@ export function createOperationsRouter(db) {
       await db.query(
         `SELECT * FROM customer_orders
          WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1
+            OR RIGHT(REGEXP_REPLACE(COALESCE(account_phone, ''), '\\D', '', 'g'), 10) = $1
          ORDER BY id DESC`,
         [clean]
       )
@@ -954,12 +987,25 @@ export function createOperationsRouter(db) {
       orders: rows.map((r) => ({
         id: r.id,
         orderId: r.order_id,
+        paymentId: r.razorpay_payment_id,
+        paymentStatus: r.razorpay_payment_id ? 'PAID' : 'PENDING',
+        name: r.name,
+        phone: r.phone,
+        email: r.email || '',
         vehicleNo: r.vehicle_no,
         quantity: r.quantity,
+        unitPrice: Number(r.unit_price),
         totalPrice: Number(r.total_price),
+        address: r.address,
         trackingNumber: r.tracking_number,
+        primarySerial: r.primary_serial || '',
+        serialNumber: r.primary_serial || '',
+        serialNumbers: Array.isArray(r.serial_numbers_json) ? r.serial_numbers_json : [],
+        sectorCode: r.sector_code || 'WEB',
+        sectorName: r.sector_name || 'Website Orders',
         status: r.status,
         createdAt: r.created_at,
+        updatedAt: r.updated_at || r.created_at,
       })),
     });
   });
