@@ -122,21 +122,25 @@ export function createCommerceRouter(db) {
     const buyerPhone = normalizePhone(b.phone || '').slice(-10);
     const buyerEmail = String(b.email || '').trim().toLowerCase();
     const buyerVehicle = String(b.vehicleNo || '').trim();
+    const buyerAddress = String(b.address || '').trim();
 
-    if (buyerName && !isValidTextOnly(buyerName)) {
-      return res.status(400).json({ error: 'Full Name must contain letters only (no numbers or symbols).' });
+    if (!buyerName || !isValidTextOnly(buyerName)) {
+      return res.status(400).json({ error: 'Full Name is required and must contain letters only.' });
     }
     if (!/^\d{10}$/.test(buyerPhone) || !isValidPhone(buyerPhone)) {
-      return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+      return res.status(400).json({ error: 'Mobile Number is required (10 digits).' });
     }
     if (buyerEmail && !isValidEmail(buyerEmail)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
-    if (buyerVehicle && !isValidVehicleReg(buyerVehicle)) {
-      return res.status(400).json({ error: 'Please enter a valid alphanumeric Vehicle Number (e.g. MH01AB1234).' });
+    if (!buyerVehicle || !isValidVehicleReg(buyerVehicle)) {
+      return res.status(400).json({ error: 'Valid Vehicle Number is required (e.g. MH01AB1234 or 22BH1234AA).' });
+    }
+    if (!buyerAddress || buyerAddress.length < 8) {
+      return res.status(400).json({ error: 'Complete Shipping Address is required for physical sticker delivery.' });
     }
 
-    const { calc } = await resolveOrderSectorAndPricing(b);
+    const { calc } = await resolveOrderSectorAndPricing({ ...b, sectorId: null, sectorCode: 'WEB' });
     const totalAmount = calc.totalPayable;
     const amountInPaise = Math.max(100, Math.round(totalAmount * 100));
     const { keyId, keySecret, mode, isActive } = await getRazorpayConfig();
@@ -229,7 +233,7 @@ export function createCommerceRouter(db) {
 
     const orderId = `CF-${Math.floor(100000 + Math.random() * 900000)}`;
     const trackingNumber = `TRK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const { calc } = await resolveOrderSectorAndPricing(b);
+    const { calc } = await resolveOrderSectorAndPricing({ ...b, sectorId: null, sectorCode: 'WEB' });
     const qty = calc.quantity;
     const totalPrice = calc.totalPayable;
     const unitPrice = calc.unitPrice;
@@ -239,13 +243,13 @@ export function createCommerceRouter(db) {
     const cleanAddress = String(b.address || '').trim();
     const cleanVehicle = String(b.vehicleNo || '').toUpperCase().trim();
 
-    // Auto-allocate sequential CF-${CODE}-XXXX QR Serial / Tag ID(s) under selected sector
+    // Auto-allocate sequential CF-WEB-XXXX QR Serial / Tag ID(s) under Website Orders sector
     const { allocated: serialNumbers, sector: allocatedSector } = await allocateWebsiteOrderStickers(qty, {
       vehicleNo: cleanVehicle,
       address: cleanAddress,
       buyerName: cleanName,
-      sectorId: b.sectorId || b.sector_id,
-      sectorCode: b.sectorCode || b.sector_code,
+      sectorId: null,
+      sectorCode: 'WEB',
     });
     const primarySerial = serialNumbers[0] || '';
 
