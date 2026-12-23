@@ -108,13 +108,28 @@ export function createSettingsRouter(db) {
     if (merged.mode === 'live' && (!merged.live_key_id || !merged.live_key_secret)) {
       return res.status(400).json({ error: 'Both Live Key ID and Live Key Secret are required for Live Production mode.' });
     }
+    const activeSecret = merged.mode === 'live' ? merged.live_key_secret : merged.test_key_secret;
+    let gatewayVerified = true;
+    let gatewayWarning = '';
+    if (merged.active_key_id && activeSecret && process.env.RAZORPAY_SIMULATION_MODE !== 'true') {
+      try {
+        const authBasic = Buffer.from(`${merged.active_key_id}:${activeSecret}`).toString('base64');
+        const checkRes = await fetch('https://api.razorpay.com/v1/orders?count=1', {
+          headers: { Authorization: `Basic ${authBasic}` },
+        });
+        if (checkRes.status === 401) {
+          gatewayVerified = false;
+          gatewayWarning = 'Warning: Razorpay rejected these credentials (401 Authentication failed). Please double-check Key ID & Key Secret in your Razorpay Dashboard.';
+        }
+      } catch {}
+    }
     await db.query(
       `INSERT INTO platform_settings (key, value_json, updated_at)
        VALUES ('payment_gateway', $1::jsonb, NOW())
        ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
       [JSON.stringify(merged)]
     );
-    res.json({ ok: true, success: true, settings: merged });
+    res.json({ ok: true, success: true, settings: merged, gatewayVerified, gatewayWarning });
   };
   router.put('/settings/payment-gateway', savePaymentSettings);
   router.post('/settings/payment-gateway', savePaymentSettings);

@@ -13,13 +13,23 @@ import {
 export function createCommerceRouter(db) {
   const router = express.Router();
 
-  // Helper: read active Razorpay credentials from DB (Test Sandbox or Live Production)
+  // Helper: read active Razorpay credentials from DB (or Vercel env overrides if DB still holds unverified placeholder)
   async function getRazorpayConfig() {
     const row = (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'payment_gateway'`)).rows[0];
     const cfg = row?.value_json || {};
-    const mode = cfg.mode === 'live' || cfg.mode === 'production' ? 'live' : 'test';
-    const testKeyId = String(cfg.test_key_id || cfg.razorpayKeyId || process.env.RAZORPAY_KEY_ID || 'rzp_test_Tcl0a66jBDkDEH').trim();
-    const testKeySecret = String(cfg.test_key_secret || process.env.RAZORPAY_KEY_SECRET || 'TQxviY9cG5dno5wg8i5EaQqh').trim();
+    const mode = cfg.mode === 'live' || cfg.mode === 'production' || process.env.RAZORPAY_MODE === 'live' ? 'live' : 'test';
+    const envTestId = String(process.env.RAZORPAY_TEST_KEY_ID || process.env.RAZORPAY_KEY_ID || '').trim();
+    const envTestSecret = String(process.env.RAZORPAY_TEST_KEY_SECRET || process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const testKeyId = String(
+      (cfg.test_key_id && cfg.test_key_id !== 'rzp_test_Tcl0a66jBDkDEH') || !envTestId
+        ? (cfg.test_key_id || cfg.razorpayKeyId || envTestId)
+        : envTestId
+    ).trim();
+    const testKeySecret = String(
+      (cfg.test_key_secret && cfg.test_key_secret !== 'TQxviY9cG5dno5wg8i5EaQqh') || !envTestSecret
+        ? (cfg.test_key_secret || envTestSecret)
+        : envTestSecret
+    ).trim();
     const liveKeyId = String(cfg.live_key_id || process.env.RAZORPAY_LIVE_KEY_ID || '').trim();
     const liveKeySecret = String(cfg.live_key_secret || process.env.RAZORPAY_LIVE_KEY_SECRET || '').trim();
     const keyId = mode === 'live' && liveKeyId ? liveKeyId : testKeyId;
@@ -48,8 +58,8 @@ export function createCommerceRouter(db) {
   }
 
   // Helper: allocate sequential CF-${CODE}-XXXX stickers safely under concurrency
-  async function allocateWebsiteOrderStickers(qty, { vehicleNo, address, buyerName, sectorId, sectorCode }) {
-    return withTransaction(db, async (client) => {
+  async function allocateWebsiteOrderStickers(qty, { vehicleNo, address, buyerName, sectorId, sectorCode }, existingClient = null) {
+    const run = async (client) => {
       let targetSector = null;
       if (sectorId) {
         targetSector = (await client.query(`SELECT * FROM sectors WHERE id = $1`, [Number(sectorId)])).rows[0];
@@ -107,7 +117,8 @@ export function createCommerceRouter(db) {
       );
 
       return { allocated, sector: targetSector };
-    });
+    };
+    return existingClient ? run(existingClient) : withTransaction(db, run);
   }
 
   // ── Razorpay / Website Customer Orders ─────────────────────────────────────
@@ -149,12 +160,24 @@ export function createCommerceRouter(db) {
       return res.status(503).json({ error: 'Online payments are currently disabled by administrator.' });
     }
 
+    if (!keyId || !keySecret) {
+      return res.status(503).json({
+        error: 'Razorpay Key ID and Key Secret are not configured. Please save valid keys in Admin Dashboard → Settings → Razorpay Payment Gateway.',
+        code: 'RAZORPAY_NOT_CONFIGURED',
+      });
+    }
+
     const receipt = `rcpt_${Date.now().toString().slice(-8)}`;
     let orderId = '';
     let currency = 'INR';
     let razorpayOrderCreated = false;
+    let rzpErrorDetail = '';
+    let rzpStatus = 0;
 
-    if (keyId && keySecret) {
+    if (process.env.RAZORPAY_SIMULATION_MODE === 'true') {
+      orderId = `order_sim_${crypto.randomBytes(6).toString('hex')}`;
+      razorpayOrderCreated = true;
+    } else {
       try {
         const authBasic = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
         const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
@@ -178,21 +201,31 @@ export function createCommerceRouter(db) {
             },
           }),
         });
+        rzpStatus = rzpRes.status;
         const rzpData = await rzpRes.json().catch(() => ({}));
         if (rzpRes.ok && rzpData.id) {
           orderId = rzpData.id;
           currency = rzpData.currency || 'INR';
           razorpayOrderCreated = true;
         } else {
-          console.warn('[Razorpay create-order API non-200]', rzpRes.status, rzpData.error?.description || rzpData);
+          rzpErrorDetail = rzpData.error?.description || `Razorpay API returned HTTP ${rzpRes.status}`;
+          console.error('[Razorpay create-order API non-200]', rzpRes.status, rzpErrorDetail);
         }
       } catch (err) {
-        console.warn('[Razorpay network fallback]', err.message);
+        rzpErrorDetail = err.message || 'Network error connecting to Razorpay API';
+        console.error('[Razorpay network error]', rzpErrorDetail);
       }
     }
 
-    if (!orderId) {
-      orderId = `order_${crypto.randomBytes(6).toString('hex')}`;
+    if (!razorpayOrderCreated || !orderId) {
+      return res.status(502).json({
+        error:
+          rzpStatus === 401
+            ? `Payment gateway authentication failed for ${mode.toUpperCase()} key (${keyId}). Please update valid Razorpay API Key ID & Secret in Admin Dashboard → Settings → Razorpay Payment Gateway.`
+            : `Unable to initialize Razorpay order: ${rzpErrorDetail || 'Gateway unreachable'}`,
+        code: rzpStatus === 401 ? 'RAZORPAY_AUTH_FAILED' : 'RAZORPAY_ORDER_FAILED',
+        razorpayStatus: rzpStatus || 502,
+      });
     }
 
     res.json({
@@ -202,7 +235,7 @@ export function createCommerceRouter(db) {
       currency,
       keyId,
       mode,
-      razorpayOrderCreated,
+      razorpayOrderCreated: true,
       pricing: calc,
     });
   });
@@ -218,7 +251,10 @@ export function createCommerceRouter(db) {
       return res.status(400).json({ error: 'Missing Razorpay order ID or payment ID.' });
     }
 
-    if (keySecret && rzpSig) {
+    if (keySecret) {
+      if (!rzpSig) {
+        return res.status(400).json({ error: 'Missing Razorpay payment signature. Verification failed.' });
+      }
       const expected = crypto
         .createHmac('sha256', keySecret)
         .update(`${rzpOrderId}|${rzpPaymentId}`)
@@ -231,8 +267,6 @@ export function createCommerceRouter(db) {
       }
     }
 
-    const orderId = `CF-${Math.floor(100000 + Math.random() * 900000)}`;
-    const trackingNumber = `TRK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const { calc } = await resolveOrderSectorAndPricing({ ...b, sectorId: null, sectorCode: 'WEB' });
     const qty = calc.quantity;
     const totalPrice = calc.totalPayable;
@@ -243,67 +277,92 @@ export function createCommerceRouter(db) {
     const cleanAddress = String(b.address || '').trim();
     const cleanVehicle = String(b.vehicleNo || '').toUpperCase().trim();
 
-    // Auto-allocate sequential CF-WEB-XXXX QR Serial / Tag ID(s) under Website Orders sector
-    const { allocated: serialNumbers, sector: allocatedSector } = await allocateWebsiteOrderStickers(qty, {
-      vehicleNo: cleanVehicle,
-      address: cleanAddress,
-      buyerName: cleanName,
-      sectorId: null,
-      sectorCode: 'WEB',
-    });
-    const primarySerial = serialNumbers[0] || '';
+    const result = await withTransaction(db, async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`rzp_verify:${rzpPaymentId}`]);
 
-    const inserted = await db.query(
-      `INSERT INTO customer_orders (
-        order_id, razorpay_order_id, razorpay_payment_id, name, phone, email,
-        vehicle_no, quantity, unit_price, total_price, address, tracking_number,
-        primary_serial, serial_numbers_json, sector_id, sector_code, sector_name,
-        discount_amount, gst_amount, delivery_fee, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16, $17, $18, $19, $20, 'Confirmed')
-      RETURNING *`,
-      [
-        orderId,
-        rzpOrderId,
-        rzpPaymentId || `pay_${crypto.randomBytes(6).toString('hex')}`,
-        cleanName,
-        cleanPhone || String(b.phone || ''),
-        cleanEmail,
-        cleanVehicle,
-        qty,
-        unitPrice,
-        totalPrice,
-        cleanAddress,
-        trackingNumber,
-        primarySerial,
-        JSON.stringify(serialNumbers),
-        allocatedSector?.id || null,
-        allocatedSector?.code || calc.sectorCode || 'WEB',
-        allocatedSector?.name || calc.sectorName || 'Website Orders',
-        calc.discountAmount,
-        calc.gstAmount,
-        calc.deliveryFee,
-      ]
-    );
-
-    // Sync website buyer into customer_accounts for Registered Customer Directory
-    if (cleanPhone.length === 10) {
-      const cityGuess = cleanAddress.split(',').slice(-2, -1)[0]?.trim() || '';
-      await db.query(
-        `INSERT INTO customer_accounts (phone, name, email, city)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (phone) DO UPDATE SET
-           name = COALESCE(NULLIF(EXCLUDED.name, ''), customer_accounts.name),
-           email = COALESCE(NULLIF(EXCLUDED.email, ''), customer_accounts.email),
-           city = COALESCE(NULLIF(EXCLUDED.city, ''), customer_accounts.city),
-           updated_at = NOW()`,
-        [cleanPhone, cleanName, cleanEmail, cityGuess]
+      // Idempotency check: never create duplicate order or QR stickers on retry
+      const existingRes = await client.query(
+        `SELECT * FROM customer_orders
+         WHERE razorpay_payment_id = $1
+            OR (razorpay_order_id != '' AND razorpay_order_id = $2)
+         LIMIT 1`,
+        [rzpPaymentId, rzpOrderId]
       );
-    }
+      if (existingRes.rows[0]) {
+        return { existing: true, row: existingRes.rows[0], serialNumbers: existingRes.rows[0].serial_numbers_json || [] };
+      }
 
-    const row = inserted.rows[0];
+      const orderId = `CF-${Math.floor(100000 + Math.random() * 900000)}`;
+      const trackingNumber = `TRK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+      const { allocated: serialNumbers, sector: allocatedSector } = await allocateWebsiteOrderStickers(
+        qty,
+        {
+          vehicleNo: cleanVehicle,
+          address: cleanAddress,
+          buyerName: cleanName,
+          sectorId: null,
+          sectorCode: 'WEB',
+        },
+        client
+      );
+      const primarySerial = serialNumbers[0] || '';
+
+      const inserted = await client.query(
+        `INSERT INTO customer_orders (
+          order_id, razorpay_order_id, razorpay_payment_id, name, phone, email,
+          vehicle_no, quantity, unit_price, total_price, address, tracking_number,
+          primary_serial, serial_numbers_json, sector_id, sector_code, sector_name,
+          discount_amount, gst_amount, delivery_fee, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15, $16, $17, $18, $19, $20, 'Confirmed')
+        RETURNING *`,
+        [
+          orderId,
+          rzpOrderId,
+          rzpPaymentId,
+          cleanName,
+          cleanPhone || String(b.phone || ''),
+          cleanEmail,
+          cleanVehicle,
+          qty,
+          unitPrice,
+          totalPrice,
+          cleanAddress,
+          trackingNumber,
+          primarySerial,
+          JSON.stringify(serialNumbers),
+          allocatedSector?.id || null,
+          allocatedSector?.code || calc.sectorCode || 'WEB',
+          allocatedSector?.name || calc.sectorName || 'Website Orders',
+          calc.discountAmount,
+          calc.gstAmount,
+          calc.deliveryFee,
+        ]
+      );
+
+      if (cleanPhone.length === 10) {
+        const cityGuess = cleanAddress.split(',').slice(-2, -1)[0]?.trim() || '';
+        await client.query(
+          `INSERT INTO customer_accounts (phone, name, email, city)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (phone) DO UPDATE SET
+             name = COALESCE(NULLIF(EXCLUDED.name, ''), customer_accounts.name),
+             email = COALESCE(NULLIF(EXCLUDED.email, ''), customer_accounts.email),
+             city = COALESCE(NULLIF(EXCLUDED.city, ''), customer_accounts.city),
+             updated_at = NOW()`,
+          [cleanPhone, cleanName, cleanEmail, cityGuess]
+        );
+      }
+
+      return { existing: false, row: inserted.rows[0], serialNumbers };
+    });
+
+    const row = result.row;
+    const serialList = Array.isArray(row.serial_numbers_json) ? row.serial_numbers_json : result.serialNumbers;
     res.json({
       success: true,
       ok: true,
+      duplicatePrevented: Boolean(result.existing),
       order: {
         id: row.id,
         orderId: row.order_id,
@@ -326,7 +385,7 @@ export function createCommerceRouter(db) {
         trackingNumber: row.tracking_number,
         serialNumber: row.primary_serial || '',
         primarySerial: row.primary_serial || '',
-        serialNumbers: Array.isArray(row.serial_numbers_json) ? row.serial_numbers_json : serialNumbers,
+        serialNumbers: serialList,
         pricing: calc,
         status: row.status,
         createdAt: row.created_at,

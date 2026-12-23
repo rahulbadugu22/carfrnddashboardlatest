@@ -234,7 +234,14 @@ export default function SettingsTab() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        showNoticeMessage(`Razorpay gateway updated to [${paymentForm.mode.toUpperCase()}] mode! Applied live across Website, App, and Server.`);
+        if (data.gatewayWarning) {
+          alert(data.gatewayWarning);
+        }
+        showNoticeMessage(
+          data.gatewayWarning
+            ? `Saved [${paymentForm.mode.toUpperCase()}] keys, but Razorpay rejected authentication (401). Please update valid API keys.`
+            : `Razorpay gateway verified & updated to [${paymentForm.mode.toUpperCase()}] mode! Applied live across Website, App, and Server.`
+        );
       } else {
         alert(data.error || 'Failed to save payment gateway settings.');
       }

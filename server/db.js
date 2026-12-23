@@ -837,6 +837,7 @@ export async function initDatabase(options = {}) {
     CREATE INDEX IF NOT EXISTS idx_sos_apt_status ON sos_alerts(apartment_id, status, id DESC);
     CREATE INDEX IF NOT EXISTS idx_customer_orders_phone ON customer_orders(phone);
     CREATE INDEX IF NOT EXISTS idx_customer_orders_order_id ON customer_orders(order_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_orders_rzp_payment_uniq ON customer_orders(razorpay_payment_id) WHERE razorpay_payment_id != '';
     CREATE INDEX IF NOT EXISTS idx_otp_sticker_id ON otp_verifications(sticker_id, id DESC);
   `);
 
