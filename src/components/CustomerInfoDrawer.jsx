@@ -129,7 +129,7 @@ export default function CustomerInfoDrawer({ record, onClose, onSosCreated }) {
                 </strong>
                 <div style={{ fontSize: 12.5, marginTop: 2 }}>{callState.message}</div>
                 <div className="mono" style={{ fontSize: 11.5, marginTop: 4 }}>
-                  Call ID: {callState.call_sid} • Line: {callState.virtual_number || '09513886363'} • Your Phone: {callState.caller_phone}
+                  Call ID: {callState.call_sid} • Line: {callState.virtual_number || '09513886363'} • Max: {callState.time_limit_seconds || 90}s • Your Phone: {callState.caller_phone}
                 </div>
               </div>
             </div>

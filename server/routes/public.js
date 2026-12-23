@@ -395,6 +395,7 @@ export function createPublicRouter(db) {
         success: true,
         callSid: callResult.call_sid,
         virtualNumber: callResult.virtual_number,
+        timeLimitSeconds: callResult.time_limit_seconds || 90,
         mode: callResult.mode,
         status: callResult.status,
         message: callResult.message,
@@ -404,6 +405,7 @@ export function createPublicRouter(db) {
           mode: callResult.mode,
           status: callResult.status,
           virtual_number: callResult.virtual_number,
+          time_limit_seconds: callResult.time_limit_seconds || 90,
           message: callResult.message,
         },
       });

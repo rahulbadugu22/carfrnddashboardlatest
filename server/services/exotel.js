@@ -53,6 +53,7 @@ export async function triggerExotelCall(
     throw new Error('Both caller and destination 10-digit mobile numbers are required to place an Exotel call.');
   }
 
+  const timeLimitSeconds = Math.max(15, Number(process.env.EXOTEL_CALL_TIME_LIMIT_SECONDS || 90));
   let mode = 'sandbox';
   let callSid = `EXO-SBX-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
   let status = 'connected_sandbox';
@@ -60,7 +61,8 @@ export async function triggerExotelCall(
   let providerPayload = {
     provider: 'exotel',
     sandbox: true,
-    message: `Exotel bridge simulated between ${from} and ${to} via ExoPhone (${configuredCallerId}).`,
+    time_limit_seconds: timeLimitSeconds,
+    message: `Exotel bridge simulated between ${from} and ${to} via ExoPhone (${configuredCallerId}). Max duration: ${timeLimitSeconds}s.`,
     from: fromExotel,
     to: toExotel,
   };
@@ -80,7 +82,7 @@ export async function triggerExotelCall(
       To: toExotel,
       CallerId: callerId,
       CallType: 'trans',
-      TimeLimit: '300',
+      TimeLimit: String(timeLimitSeconds),
       TimeOut: '35',
       CustomField: customField || `Sticker:${stickerId || 'CarFrnd'}`,
     });
@@ -140,13 +142,14 @@ export async function triggerExotelCall(
     mode,
     status,
     virtual_number: configuredCallerId,
+    time_limit_seconds: timeLimitSeconds,
     caller_phone: from,
     callee_type: calleeType,
     sticker_id: stickerId,
     message:
       mode === 'live'
-        ? `Exotel call initiated via ${configuredCallerId}. Answer your phone to connect privately.`
-        : 'Exotel call initiated (Sandbox Mode). Bridge logged and ready for production Exotel keys.',
+        ? `Exotel call initiated via ${configuredCallerId}. Answer your phone to connect privately (auto-disconnects after ${timeLimitSeconds}s).`
+        : `Exotel call initiated (Sandbox Mode, ${timeLimitSeconds}s limit). Bridge logged and ready for production Exotel keys.`,
   };
 }
 
