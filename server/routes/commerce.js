@@ -20,16 +20,8 @@ export function createCommerceRouter(db) {
     const mode = cfg.mode === 'live' || cfg.mode === 'production' || process.env.RAZORPAY_MODE === 'live' ? 'live' : 'test';
     const envTestId = String(process.env.RAZORPAY_TEST_KEY_ID || process.env.RAZORPAY_KEY_ID || '').trim();
     const envTestSecret = String(process.env.RAZORPAY_TEST_KEY_SECRET || process.env.RAZORPAY_KEY_SECRET || '').trim();
-    const testKeyId = String(
-      (cfg.test_key_id && cfg.test_key_id !== 'rzp_test_Tcl0a66jBDkDEH') || !envTestId
-        ? (cfg.test_key_id || cfg.razorpayKeyId || envTestId)
-        : envTestId
-    ).trim();
-    const testKeySecret = String(
-      (cfg.test_key_secret && cfg.test_key_secret !== 'TQxviY9cG5dno5wg8i5EaQqh') || !envTestSecret
-        ? (cfg.test_key_secret || envTestSecret)
-        : envTestSecret
-    ).trim();
+    const testKeyId = String(cfg.test_key_id || cfg.razorpayKeyId || envTestId).trim();
+    const testKeySecret = String(cfg.test_key_secret || envTestSecret).trim();
     const liveKeyId = String(cfg.live_key_id || process.env.RAZORPAY_LIVE_KEY_ID || '').trim();
     const liveKeySecret = String(cfg.live_key_secret || process.env.RAZORPAY_LIVE_KEY_SECRET || '').trim();
     const keyId = mode === 'live' && liveKeyId ? liveKeyId : testKeyId;

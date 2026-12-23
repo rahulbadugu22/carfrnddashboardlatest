@@ -162,8 +162,8 @@ export default function SettingsTab() {
   // Dynamic Razorpay Payment Gateway Settings State
   const [paymentForm, setPaymentForm] = useState({
     mode: 'test', // 'test' | 'live'
-    testKeyId: 'rzp_test_Tcl0a66jBDkDEH',
-    testKeySecret: 'TQxviY9cG5dno5wg8i5EaQqh',
+    testKeyId: 'rzp_test_U84mk0LZSxL22Q',
+    testKeySecret: '',
     liveKeyId: '',
     liveKeySecret: '',
     isActive: true
@@ -183,8 +183,8 @@ export default function SettingsTab() {
         if (data.settings) {
           setPaymentForm({
             mode: data.settings.mode || 'test',
-            testKeyId: data.settings.test_key_id || 'rzp_test_Tcl0a66jBDkDEH',
-            testKeySecret: data.settings.test_key_secret || 'TQxviY9cG5dno5wg8i5EaQqh',
+            testKeyId: data.settings.test_key_id || 'rzp_test_U84mk0LZSxL22Q',
+            testKeySecret: data.settings.test_key_secret || '',
             liveKeyId: data.settings.live_key_id || '',
             liveKeySecret: data.settings.live_key_secret || '',
             isActive: data.settings.is_active !== false
@@ -1518,7 +1518,7 @@ export default function SettingsTab() {
                     type="text"
                     value={paymentForm.testKeyId}
                     onChange={(e) => setPaymentForm(prev => ({ ...prev, testKeyId: e.target.value }))}
-                    placeholder="e.g. rzp_test_Tcl0a66jBDkDEH"
+                    placeholder="e.g. rzp_test_U84mk0LZSxL22Q"
                     style={{
                       width: '100%',
                       padding: '10px 12px',

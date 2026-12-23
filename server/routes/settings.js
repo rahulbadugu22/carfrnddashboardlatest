@@ -76,8 +76,8 @@ export function createSettingsRouter(db) {
   // Payment Gateway Settings (Test Sandbox & Live Production Razorpay)
   const buildPaymentSettings = (raw = {}) => {
     const mode = raw.mode === 'live' || raw.mode === 'production' ? 'live' : 'test';
-    const testKeyId = String(raw.test_key_id || raw.razorpayKeyId || process.env.RAZORPAY_KEY_ID || 'rzp_test_Tcl0a66jBDkDEH').trim();
-    const testKeySecret = String(raw.test_key_secret || process.env.RAZORPAY_KEY_SECRET || 'TQxviY9cG5dno5wg8i5EaQqh').trim();
+    const testKeyId = String(raw.test_key_id || raw.razorpayKeyId || process.env.RAZORPAY_KEY_ID || 'rzp_test_U84mk0LZSxL22Q').trim();
+    const testKeySecret = String(raw.test_key_secret || process.env.RAZORPAY_KEY_SECRET || '').trim();
     const liveKeyId = String(raw.live_key_id || process.env.RAZORPAY_LIVE_KEY_ID || '').trim();
     const liveKeySecret = String(raw.live_key_secret || process.env.RAZORPAY_LIVE_KEY_SECRET || '').trim();
     const isActive = raw.is_active !== undefined ? Boolean(raw.is_active) : raw.razorpayEnabled !== false;

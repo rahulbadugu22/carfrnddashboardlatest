@@ -875,6 +875,7 @@ export async function resetDatabaseForTests(pool) {
       audit_logs,
       call_logs,
       sos_alerts,
+      otp_sms_logs,
       otp_verifications,
       qr_stickers,
       sectors,
@@ -1140,8 +1141,8 @@ async function seedOperationalDefaults(pool, { includeSampleData = false } = {})
       JSON.stringify({
         gateway: 'razorpay',
         mode: process.env.RAZORPAY_MODE === 'live' ? 'live' : 'test',
-        test_key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_Tcl0a66jBDkDEH',
-        test_key_secret: process.env.RAZORPAY_KEY_SECRET || 'TQxviY9cG5dno5wg8i5EaQqh',
+        test_key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_U84mk0LZSxL22Q',
+        test_key_secret: process.env.RAZORPAY_KEY_SECRET || '',
         live_key_id: process.env.RAZORPAY_LIVE_KEY_ID || '',
         live_key_secret: process.env.RAZORPAY_LIVE_KEY_SECRET || '',
         is_active: true,
