@@ -97,19 +97,52 @@ export const ROLE_TEMPLATES = [
 ];
 
 export function getDbConfig(overrides = {}) {
+  const rawConnStr = overrides.connectionString ?? (!overrides.database ? process.env.DATABASE_URL : '');
+  const connectionString = rawConnStr
+    ? String(rawConnStr).replace(/([?&])sslmode=[^&]*(&|$)/i, (_, p1, p2) => (p1 === '?' && p2 ? '?' : p2 ? p1 : ''))
+    : '';
+  const isSupabaseOrCloud =
+    /supabase\.(co|com)/i.test(connectionString) ||
+    /supabase\.(co|com)/i.test(String(overrides.host || process.env.DB_HOST || '')) ||
+    Boolean(process.env.VERCEL);
+
+  const ssl =
+    process.env.DB_SSL === 'false'
+      ? false
+      : process.env.DB_SSL === 'true' || isSupabaseOrCloud || /sslmode=require/i.test(String(rawConnStr || ''))
+        ? { rejectUnauthorized: false }
+        : undefined;
+
+  const base = {
+    max: Number(overrides.max || process.env.DB_POOL_MAX || (process.env.VERCEL ? 5 : 30)),
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 15000,
+    ...(ssl !== undefined ? { ssl } : {}),
+  };
+
+  if (connectionString) {
+    return {
+      ...base,
+      connectionString,
+      database: overrides.database || process.env.DB_NAME || 'postgres',
+    };
+  }
+
   return {
+    ...base,
     user: overrides.user || process.env.DB_USER || 'postgres',
     password: overrides.password ?? process.env.DB_PASSWORD ?? 'Rahul@123',
     host: overrides.host || process.env.DB_HOST || 'localhost',
     port: Number(overrides.port || process.env.DB_PORT || 5432),
     database: overrides.database || process.env.DB_NAME || 'carfrndwebsite_db',
-    max: Number(overrides.max || process.env.DB_POOL_MAX || 30),
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000,
   };
 }
 
 export async function ensureDatabaseExists(config) {
+  if (config.connectionString || config.database === 'postgres' || process.env.SKIP_CREATE_DB === 'true') {
+    return;
+  }
+
   const safeDbName = String(config.database).replace(/[^a-zA-Z0-9_]/g, '');
   if (!safeDbName) {
     throw new Error('Invalid PostgreSQL database name.');
@@ -121,6 +154,7 @@ export async function ensureDatabaseExists(config) {
     host: config.host,
     port: config.port,
     database: 'postgres',
+    ...(config.ssl ? { ssl: config.ssl } : {}),
   });
 
   await adminClient.connect();

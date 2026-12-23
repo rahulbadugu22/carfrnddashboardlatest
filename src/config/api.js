@@ -2,7 +2,7 @@
  * Centralized API & Domain Configuration for CarFrnd Command Center
  */
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5100').replace(/\/+$/, '');
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : 'http://localhost:5100')).replace(/\/+$/, '');
 export const FIND_OWNER_DOMAIN = (import.meta.env.VITE_PUBLIC_WEBSITE_URL || 'http://localhost:5175').replace(/\/+$/, '');
 
 export const API_ENDPOINTS = {

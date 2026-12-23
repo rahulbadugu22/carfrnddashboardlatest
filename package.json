@@ -8,6 +8,7 @@
     "dev:all": "concurrently -n \"API,DASHBOARD\" -c \"cyan,magenta\" \"node --watch server/index.js\" \"vite --port 5174\"",
     "dev": "vite --port 5174",
     "server": "node server/index.js",
+    "db:seed": "node server/seed-db.js",
     "test": "node server/test/rbacAndFlows.test.js",
     "build": "vite build",
     "preview": "vite preview --port 5174"
