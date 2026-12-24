@@ -127,11 +127,16 @@ export const api = {
     }),
   deleteNotifySubscriber: (id) =>
     apiRequest(`/api/notify-subscribers/${id}`, { method: 'DELETE' }),
-  updateCustomerOrderStatus: (id, status) =>
-    apiRequest(`/api/customer/orders/${id}/status`, {
+  updateCustomerOrderStatus: (id, statusOrPayload) => {
+    const body =
+      typeof statusOrPayload === 'object' && statusOrPayload !== null
+        ? statusOrPayload
+        : { status: statusOrPayload };
+    return apiRequest(`/api/customer/orders/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
-    }),
+      body: JSON.stringify(body),
+    });
+  },
 
   // Security Operations
   securityScanQr: (stickerId) =>

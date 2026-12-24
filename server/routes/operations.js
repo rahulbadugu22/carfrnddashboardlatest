@@ -1,5 +1,6 @@
 import express from 'express';
 import { signToken, verifyToken } from '../auth.js';
+import { withTransaction } from '../db.js';
 import {
   normalizePhone,
   isValidPhone,
@@ -815,9 +816,18 @@ export function createOperationsRouter(db) {
       const clean = normalizePhone(req.body?.phone || '').slice(-10);
       const name = String(req.body?.name || '').trim();
       const city = String(req.body?.city || '').trim();
-      const email = String(req.body?.email || '').trim();
+      const email = String(req.body?.email || '').trim().toLowerCase();
       if (!clean || !name || !city) {
         return res.status(400).json({ error: 'Phone, name, and city are required.' });
+      }
+      if (!isValidTextOnly(name)) {
+        return res.status(400).json({ error: 'Full Name must contain letters only.' });
+      }
+      if (!isValidTextOnly(city)) {
+        return res.status(400).json({ error: 'Please provide a valid city name (letters only).' });
+      }
+      if (email && !isValidEmail(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address (check domain ending such as .com).' });
       }
       const inserted = await db.query(
         `INSERT INTO customer_accounts (phone, name, city, email)
@@ -861,7 +871,7 @@ export function createOperationsRouter(db) {
       await db.query(`SELECT * FROM customers WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1 LIMIT 1`, [clean])
     ).rows[0];
     if (!acc && !legacyCust) {
-      return res.status(404).json({ error: 'Customer not found' });
+      return res.status(401).json({ error: 'Account no longer exists or session expired.' });
     }
     const vehicles = (
       await db.query(
@@ -957,12 +967,70 @@ export function createOperationsRouter(db) {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const decoded = verifyToken(token);
-    const clean = decoded?.customerPhone || normalizePhone(req.body?.phone || '').slice(-10);
+    const clean = decoded?.customerPhone ? normalizePhone(decoded.customerPhone).slice(-10) : '';
     if (!clean) {
       return res.status(401).json({ error: 'Authentication required to delete account.' });
     }
-    await db.query(`DELETE FROM customer_accounts WHERE phone = $1`, [clean]);
-    res.json({ success: true, ok: true, message: 'Customer account deleted.' });
+
+    await withTransaction(db, async (client) => {
+      // 1. Deactivate all QR stickers owned by this customer's legacy profiles so they cannot stay linked or be re-claimed without admin action
+      const custRows = (
+        await client.query(
+          `SELECT id FROM customers WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1`,
+          [clean]
+        )
+      ).rows;
+      const custIds = custRows.map((c) => c.id);
+      if (custIds.length > 0) {
+        await client.query(
+          `UPDATE qr_stickers
+           SET status = 'deactivated',
+               customer_id = NULL,
+               block = '',
+               flat_number = '',
+               vehicle_reg_number = '',
+               vehicle_make = '',
+               vehicle_model = '',
+               deactivated_at = NOW()
+           WHERE customer_id = ANY($1::int[])`,
+          [custIds]
+        );
+        await client.query(
+          `UPDATE customers
+           SET full_name = 'Deleted User',
+               phone = CONCAT('DEL-', id),
+               emergency_contact = '',
+               block = '',
+               flat_number = '',
+               updated_at = NOW()
+           WHERE id = ANY($1::int[])`,
+          [custIds]
+        );
+      }
+
+      // 2. Anonymise PII on website orders while retaining payment ledger for compliance
+      await client.query(
+        `UPDATE customer_orders
+         SET name = 'Deleted Account',
+             phone = CONCAT('DEL-', id),
+             account_phone = '',
+             email = '',
+             address = ''
+         WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1
+            OR RIGHT(REGEXP_REPLACE(COALESCE(account_phone, ''), '\\D', '', 'g'), 10) = $1`,
+        [clean]
+      );
+
+      // 3. Remove OTP history & primary customer account record so same mobile can register cleanly later
+      await client.query(
+        `DELETE FROM otp_verifications WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1`,
+        [clean]
+      );
+      await client.query(`DELETE FROM otp_sms_logs WHERE phone = $1`, [clean]);
+      await client.query(`DELETE FROM customer_accounts WHERE phone = $1`, [clean]);
+    });
+
+    res.json({ success: true, ok: true, message: 'Customer account deleted and associated data cleared.' });
   });
 
   router.get('/customer/orders/my', async (req, res) => {
@@ -973,6 +1041,16 @@ export function createOperationsRouter(db) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
     const clean = String(decoded.customerPhone).replace(/\D/g, '').slice(-10);
+    const active = await db.query(
+      `SELECT 1 FROM customer_accounts WHERE phone = $1
+       UNION ALL
+       SELECT 1 FROM customers WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1
+       LIMIT 1`,
+      [clean]
+    );
+    if (!active.rows[0]) {
+      return res.status(401).json({ error: 'Account no longer exists or session expired.' });
+    }
     const rows = (
       await db.query(
         `SELECT * FROM customer_orders

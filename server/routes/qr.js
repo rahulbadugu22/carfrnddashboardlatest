@@ -290,7 +290,27 @@ export function createQrRouter(db, { requireAuth, requirePermission }) {
       ]
     );
     if (!updated.rows[0]) return res.status(404).json({ error: 'Sector not found.' });
-    res.json({ sector: updated.rows[0] });
+    const updatedSec = updated.rows[0];
+    if (String(updatedSec.code || '').toUpperCase() === 'WEB') {
+      const curRow = (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'pricing'`)).rows[0];
+      const cur = curRow?.value_json || {};
+      const synced = {
+        ...cur,
+        base_price: Number(updatedSec.b2b_price ?? cur.base_price ?? 25),
+        customer_price: Number(updatedSec.sticker_price ?? cur.customer_price ?? 490),
+        mrp: Number(updatedSec.mrp ?? cur.mrp ?? 799),
+        gst_enabled: updatedSec.gst_enabled !== undefined ? Boolean(updatedSec.gst_enabled) : Boolean(cur.gst_enabled),
+        gst_rate: Number(updatedSec.gst_rate ?? cur.gst_rate ?? 0),
+        delivery_fee: Number(updatedSec.delivery_fee ?? cur.delivery_fee ?? 0),
+      };
+      await db.query(
+        `INSERT INTO platform_settings (key, value_json, updated_at)
+         VALUES ('pricing', $1::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+        [JSON.stringify(synced)]
+      );
+    }
+    res.json({ sector: updatedSec });
   });
 
   router.delete('/sectors/:id', requireAuth, requirePermission('qr.generate'), async (req, res) => {

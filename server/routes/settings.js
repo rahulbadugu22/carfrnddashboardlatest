@@ -5,16 +5,28 @@ export function createSettingsRouter(db) {
 
   // Dynamic Pricing Settings (used by both Dashboard SettingsTab and Customer Website PricingContext)
   router.get('/settings/pricing', async (req, res) => {
-    const row = (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'pricing'`)).rows[0];
-    const val = row?.value_json || {
+    const [priceRow, webSecRow] = await Promise.all([
+      db.query(`SELECT value_json FROM platform_settings WHERE key = 'pricing'`),
+      db.query(`SELECT * FROM sectors WHERE code = 'WEB' LIMIT 1`),
+    ]);
+    const val = priceRow.rows[0]?.value_json || {
       base_price: 25,
       gst_enabled: false,
       gst_rate: 0,
-      customer_price: 450,
+      customer_price: 490,
       mrp: 799,
       delivery_fee: 0,
       custom_fees: [],
     };
+    const webSec = webSecRow.rows[0];
+    if (webSec) {
+      val.customer_price = Number(webSec.sticker_price ?? val.customer_price ?? 490);
+      val.mrp = Number(webSec.mrp ?? val.mrp ?? 799);
+      val.base_price = Number(webSec.b2b_price ?? val.base_price ?? 25);
+      val.gst_enabled = webSec.gst_enabled !== undefined ? Boolean(webSec.gst_enabled) : Boolean(val.gst_enabled);
+      val.gst_rate = Number(webSec.gst_rate ?? val.gst_rate ?? 0);
+      val.delivery_fee = Number(webSec.delivery_fee ?? val.delivery_fee ?? 0);
+    }
     res.json(val);
   });
 
@@ -24,7 +36,7 @@ export function createSettingsRouter(db) {
       base_price: Number(body.base_price ?? body.basePrice ?? 25),
       gst_enabled: body.gst_enabled !== undefined ? Boolean(body.gst_enabled) : Boolean(body.gstEnabled),
       gst_rate: Number(body.gst_rate ?? body.gstRate ?? 0),
-      customer_price: Number(body.customer_price ?? body.customerPrice ?? 450),
+      customer_price: Number(body.customer_price ?? body.customerPrice ?? 490),
       mrp: Number(body.mrp ?? 799),
       delivery_fee: Number(body.delivery_fee ?? body.deliveryFee ?? 0),
       custom_fees: Array.isArray(body.custom_fees || body.customFees) ? (body.custom_fees || body.customFees) : [],
@@ -34,6 +46,17 @@ export function createSettingsRouter(db) {
        VALUES ('pricing', $1::jsonb, NOW())
        ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
       [JSON.stringify(nextVal)]
+    );
+    await db.query(
+      `UPDATE sectors
+       SET sticker_price = $1,
+           mrp = $2,
+           b2b_price = $3,
+           gst_enabled = $4,
+           gst_rate = $5,
+           delivery_fee = $6
+       WHERE code = 'WEB'`,
+      [nextVal.customer_price, nextVal.mrp, nextVal.base_price, nextVal.gst_enabled, nextVal.gst_rate, nextVal.delivery_fee]
     );
     res.json({ ok: true, success: true, ...nextVal });
   };

@@ -34,6 +34,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../api';
 import { API_ENDPOINTS } from '../config/api';
 import QrCodeModal from './QrCodeModal';
 
@@ -2434,20 +2435,13 @@ export default function OrdersTab({ initialTab = 'orders' }) {
                                       const nextTrk = trackingDraft.trim();
                                       if (!nextTrk) return;
                                       try {
-                                        const r = await fetch(API_ENDPOINTS.customerOrderStatus(ord.id), {
-                                          method: 'PATCH',
-                                          headers: { 'Content-Type': 'application/json' },
-                                          body: JSON.stringify({ trackingNumber: nextTrk }),
-                                        });
-                                        if (r.ok) {
-                                          const d = await r.json().catch(() => ({}));
-                                          const updatedTrk = d.order?.trackingNumber || nextTrk;
-                                          setCustomerOrders((prev) =>
-                                            prev.map((o) => (o.id === ord.id ? { ...o, trackingNumber: updatedTrk } : o))
-                                          );
-                                          setEditingTrackingOrderId(null);
-                                          showToast(`Tracking number updated to ${updatedTrk}`);
-                                        }
+                                        const d = await api.updateCustomerOrderStatus(ord.id, { trackingNumber: nextTrk });
+                                        const updatedTrk = d.order?.trackingNumber || nextTrk;
+                                        setCustomerOrders((prev) =>
+                                          prev.map((o) => (o.id === ord.id ? { ...o, trackingNumber: updatedTrk } : o))
+                                        );
+                                        setEditingTrackingOrderId(null);
+                                        showToast(`Tracking number updated to ${updatedTrk}`);
                                       } catch (err) {
                                         console.error(err);
                                       }
@@ -2524,22 +2518,15 @@ export default function OrdersTab({ initialTab = 'orders' }) {
                                 onChange={async (e) => {
                                   const nextStatus = e.target.value;
                                   try {
-                                    const res = await fetch(API_ENDPOINTS.customerOrderStatus(ord.id), {
-                                      method: 'PATCH',
-                                      headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ status: nextStatus }),
-                                    });
-                                    if (res.ok) {
-                                      const data = await res.json().catch(() => ({}));
-                                      setCustomerOrders((prev) =>
-                                        prev.map((o) =>
-                                          o.id === ord.id
-                                            ? { ...o, status: data.order?.status || nextStatus, updatedAt: data.order?.updatedAt }
-                                            : o
-                                        )
-                                      );
-                                      showToast(`Order ${ord.orderId} updated to ${nextStatus} — synced to Customer Account`);
-                                    }
+                                    const data = await api.updateCustomerOrderStatus(ord.id, { status: nextStatus });
+                                    setCustomerOrders((prev) =>
+                                      prev.map((o) =>
+                                        o.id === ord.id
+                                          ? { ...o, status: data.order?.status || nextStatus, updatedAt: data.order?.updatedAt }
+                                          : o
+                                      )
+                                    );
+                                    showToast(`Order ${ord.orderId} updated to ${nextStatus} — synced to Customer Account`);
                                   } catch (err) {
                                     console.error(err);
                                   }

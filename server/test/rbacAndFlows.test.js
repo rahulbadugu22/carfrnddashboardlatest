@@ -364,11 +364,18 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   });
   assert.equal(custVer.status, 200);
 
+  const badEmailReg = await req('/api/customer/auth/register-profile', {
+    method: 'POST',
+    body: { phone: '9876501234', name: 'Rahul Test', city: 'Hyderabad', email: 'test@gmail.con' },
+  });
+  assert.equal(badEmailReg.status, 400);
+
   const reg1 = await req('/api/customer/auth/register-profile', {
     method: 'POST',
-    body: { phone: '9876501234', name: 'Rahul Test', city: 'Bengaluru', email: 'rahul@test.com' },
+    body: { phone: '9876501234', name: 'Rahul Test', city: 'Hyderabad', email: 'rahul@test.com' },
   });
   assert.equal(reg1.status, 200);
+  assert.equal(reg1.data.customer.city, 'Hyderabad');
   const cust1Token = reg1.data.token;
   assert.ok(cust1Token);
 
@@ -425,29 +432,98 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   });
   assert.equal(blockedOtherTrack.status, 404);
 
-  // 5) Admin updates order tracking status & tracking number on Dashboard
-  const adminPatch = await req(`/api/customer/orders/${placedOrder.id}/status`, {
+  // 5) Admin-authorised updates persist production, dispatch & delivery statuses (unauthenticated PATCH blocked)
+  const unauthPatch = await req(`/api/customer/orders/${placedOrder.id}/status`, {
     method: 'PATCH',
-    body: { status: 'Dispatched', trackingNumber: 'AWB-BLUE-9988' },
+    body: { status: 'Dispatched' },
   });
-  assert.equal(adminPatch.status, 200);
-  assert.equal(adminPatch.data.order.status, 'Dispatched');
-  assert.equal(adminPatch.data.order.trackingNumber, 'AWB-BLUE-9988');
+  assert.equal(unauthPatch.status, 401);
+
+  const admin = await login('superadmin', 'Admin@123');
+  for (const st of ['Printed', 'Dispatched', 'Out for Delivery', 'Delivered']) {
+    const patchRes = await req(`/api/customer/orders/${placedOrder.id}/status`, {
+      method: 'PATCH',
+      token: admin.token,
+      body: st === 'Dispatched' ? { status: st, trackingNumber: 'AWB-BLUE-9988' } : { status: st },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.data.order.status, st);
+  }
+
+  // Mobile number tracking & invalid Order ID both return 404 (Order ID only)
+  const phoneTrack = await req('/api/customer/orders/track/9876501234', { token: cust1Token });
+  assert.equal(phoneTrack.status, 404);
+  const badOrderTrack = await req('/api/customer/orders/track/CF-999999', { token: cust1Token });
+  assert.equal(badOrderTrack.status, 404);
 
   // 6) Updated status & tracking number reflect immediately in Customer 1's account (/orders/my, /auth/me, /track)
   const myOrders = await req('/api/customer/orders/my', { token: cust1Token });
   assert.equal(myOrders.status, 200);
   assert.equal(myOrders.data.orders.length, 1);
-  assert.equal(myOrders.data.orders[0].status, 'Dispatched');
+  assert.equal(myOrders.data.orders[0].status, 'Delivered');
   assert.equal(myOrders.data.orders[0].trackingNumber, 'AWB-BLUE-9988');
 
   const meRes = await req('/api/customer/auth/me', { token: cust1Token });
   assert.equal(meRes.status, 200);
-  assert.equal(meRes.data.customer.orders[0].status, 'Dispatched');
+  assert.equal(meRes.data.customer.orders[0].status, 'Delivered');
   assert.equal(meRes.data.customer.orders[0].trackingNumber, 'AWB-BLUE-9988');
 
   const trackOwn = await req(`/api/customer/orders/track/${placedOrder.orderId}`, { token: cust1Token });
   assert.equal(trackOwn.status, 200);
-  assert.equal(trackOwn.data.order.status, 'Dispatched');
+  assert.equal(trackOwn.data.order.status, 'Delivered');
   assert.equal(trackOwn.data.order.trackingNumber, 'AWB-BLUE-9988');
+
+  // 7) Account Deletion: invalidates session, disables linked tags safely (unclaimable), anonymises PII, allows re-registration
+  const genTag = await req('/api/qr/generate', {
+    method: 'POST',
+    token: admin.token,
+    body: { sticker_id: '8899' },
+  });
+  assert.equal(genTag.status, 201);
+
+  const actTag = await req('/api/customer/qr/activate', {
+    method: 'POST',
+    token: cust1Token,
+    body: {
+      tagId: '8899',
+      ownerPhone: '9876501234',
+      ownerName: 'Rahul Test',
+      vehicleNo: 'MH01PO0987',
+      vehicleMake: 'Hyundai',
+      vehicleModel: 'Creta',
+      apartmentId: 1,
+    },
+  });
+  assert.equal(actTag.status, 200);
+
+  const delAcc = await req('/api/customer/auth/delete-account', {
+    method: 'DELETE',
+    token: cust1Token,
+  });
+  assert.equal(delAcc.status, 200);
+
+  // Old JWT is immediately rejected on auth & orders
+  const staleMe = await req('/api/customer/auth/me', { token: cust1Token });
+  assert.equal(staleMe.status, 401);
+  const staleOrders = await req('/api/customer/orders/my', { token: cust1Token });
+  assert.equal(staleOrders.status, 401);
+
+  // Previously linked tag is deactivated (cannot be scanned for deleted user or claimed by unauthorised user)
+  const checkTagAfterDel = await req('/api/public/qr/8899');
+  assert.equal(checkTagAfterDel.status, 200);
+  assert.equal(checkTagAfterDel.data.status, 'deactivated');
+  assert.equal(checkTagAfterDel.data.requires_registration, false);
+
+  // Same mobile number can cleanly re-register as a fresh new user
+  const reOtp = await req('/api/customer/auth/send-otp', {
+    method: 'POST',
+    body: { phone: '9876501234' },
+  });
+  assert.equal(reOtp.status, 200);
+  const reVer = await req('/api/customer/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: '9876501234', otp: reOtp.data.demo_otp },
+  });
+  assert.equal(reVer.status, 200);
+  assert.equal(reVer.data.isNewUser, true);
 });

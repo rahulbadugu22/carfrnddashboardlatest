@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { verifyToken } from '../auth.js';
+import { verifyToken, createAuthMiddleware } from '../auth.js';
 import { withTransaction } from '../db.js';
 import {
   calculateSectorPricing,
@@ -13,13 +13,23 @@ import {
 
 export function createCommerceRouter(db) {
   const router = express.Router();
+  const { requireAuth } = createAuthMiddleware(db);
 
-  const getCustomerPhoneFromReq = (req) => {
+  const getCustomerPhoneFromReq = async (req) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const decoded = verifyToken(token);
     if (!decoded || !decoded.customerPhone) return '';
-    return String(decoded.customerPhone).replace(/\D/g, '').slice(-10);
+    const clean = String(decoded.customerPhone).replace(/\D/g, '').slice(-10);
+    if (!clean) return '';
+    const active = await db.query(
+      `SELECT 1 FROM customer_accounts WHERE phone = $1
+       UNION ALL
+       SELECT 1 FROM customers WHERE RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $1
+       LIMIT 1`,
+      [clean]
+    );
+    return active.rows[0] ? clean : '';
   };
 
   // Helper: read active Razorpay credentials from DB (or Vercel env overrides if DB still holds unverified placeholder)
@@ -129,7 +139,7 @@ export function createCommerceRouter(db) {
   });
 
   router.post('/payments/create-order', async (req, res) => {
-    const authPhone = getCustomerPhoneFromReq(req);
+    const authPhone = await getCustomerPhoneFromReq(req);
     if (!authPhone) {
       return res.status(401).json({
         error: 'Please sign in with your mobile number before placing an order.',
@@ -249,7 +259,7 @@ export function createCommerceRouter(db) {
   });
 
   router.post('/payments/verify', async (req, res) => {
-    const authPhone = getCustomerPhoneFromReq(req);
+    const authPhone = await getCustomerPhoneFromReq(req);
     if (!authPhone) {
       return res.status(401).json({
         error: 'Please sign in with your mobile number to verify and place your order.',
@@ -443,7 +453,7 @@ export function createCommerceRouter(db) {
   });
 
   router.get('/customer/orders/track/:query', async (req, res) => {
-    const authPhone = getCustomerPhoneFromReq(req);
+    const authPhone = await getCustomerPhoneFromReq(req);
     if (!authPhone) {
       return res.status(401).json({
         error: 'Please sign in with your mobile number to track your orders.',
@@ -452,31 +462,25 @@ export function createCommerceRouter(db) {
     }
 
     const raw = String(req.params.query || '').trim();
-    const cleanPhone = raw.replace(/\D/g, '').slice(-10);
     const upper = raw.toUpperCase();
-    const withPrefix = upper.startsWith('CF-') || upper.startsWith('TRK-') ? upper : `CF-${upper}`;
+    const withPrefix = upper.startsWith('CF-') ? upper : `CF-${upper}`;
 
+    // Order ID-only lookup strictly restricted to the signed-in customer account
     const rows = (
       await db.query(
         `SELECT * FROM customer_orders
          WHERE (
-           RIGHT(REGEXP_REPLACE(COALESCE(account_phone, ''), '\\D', '', 'g'), 10) = $4
-           OR RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $4
+           RIGHT(REGEXP_REPLACE(COALESCE(account_phone, ''), '\\D', '', 'g'), 10) = $3
+           OR RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $3
          )
-         AND (
-           UPPER(order_id) = $1
-            OR UPPER(order_id) = $2
-            OR UPPER(tracking_number) = $1
-            OR UPPER(primary_serial) = $1
-            OR ($3 != '' AND RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $3)
-         )
+         AND (UPPER(order_id) = $1 OR UPPER(order_id) = $2)
          ORDER BY id DESC LIMIT 1`,
-        [upper, withPrefix, cleanPhone.length === 10 ? cleanPhone : '', authPhone]
+        [upper, withPrefix, authPhone]
       )
     ).rows;
 
     if (!rows[0]) {
-      return res.status(404).json({ error: 'No matching order found under your signed-in CarFrnd account.' });
+      return res.status(404).json({ error: 'Order not found. Please check your Order ID under your signed-in account.' });
     }
     const r = rows[0];
     res.json({
@@ -510,7 +514,7 @@ export function createCommerceRouter(db) {
     const orderId = b.orderId || `CF-${Math.floor(100000 + Math.random() * 900000)}`;
     const trackingNumber = b.trackingNumber || `TRK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const qty = Math.max(1, Number(b.quantity || 1));
-    const totalPrice = Number(b.totalPrice || qty * 450);
+    const totalPrice = Number(b.totalPrice || qty * 490);
 
     const inserted = await db.query(
       `INSERT INTO customer_orders (
@@ -537,7 +541,7 @@ export function createCommerceRouter(db) {
     res.status(201).json({ ok: true, success: true, order: inserted.rows[0] });
   });
 
-  router.patch('/customer/orders/:id/status', async (req, res) => {
+  router.patch('/customer/orders/:id/status', requireAuth, async (req, res) => {
     const body = req.body || {};
     const status = body.status !== undefined ? String(body.status).trim() : null;
     const trackingNumberRaw = body.trackingNumber ?? body.tracking_number;

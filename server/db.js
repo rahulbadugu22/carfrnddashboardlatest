@@ -1131,7 +1131,7 @@ async function seedOperationalDefaults(pool, { includeSampleData = false } = {})
         base_price: 25,
         gst_enabled: false,
         gst_rate: 0,
-        customer_price: 450,
+        customer_price: 490,
         mrp: 799,
         delivery_fee: 0,
         custom_fees: [],
@@ -1235,6 +1235,7 @@ async function seedOperationalDefaults(pool, { includeSampleData = false } = {})
       description: 'Direct online CarFrnd Tag orders paid via Website & Razorpay',
       accent_color: '#FF2B85',
       default_tagline: 'Website Smart Safety Tag',
+      sticker_price: 490,
       fields: [
         { key: 'resident_city', label: 'City', type: 'text_only', placeholder: 'Letters only (e.g. Bengaluru)', options: [], required: true },
         { key: 'delivery_pincode', label: 'Pincode', type: 'number', placeholder: '6-digit pincode (numbers only)', options: [], required: false },
@@ -1245,10 +1246,10 @@ async function seedOperationalDefaults(pool, { includeSampleData = false } = {})
 
   for (const s of sectorDefaults) {
     await pool.query(
-      `INSERT INTO sectors (name, code, description, accent_color, default_tagline, fields_json)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+      `INSERT INTO sectors (name, code, description, accent_color, default_tagline, sticker_price, fields_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
        ON CONFLICT (code) DO NOTHING`,
-      [s.name, s.code, s.description, s.accent_color, s.default_tagline, JSON.stringify(s.fields)]
+      [s.name, s.code, s.description, s.accent_color, s.default_tagline, Number(s.sticker_price ?? 450), JSON.stringify(s.fields)]
     );
     await pool.query(
       `UPDATE sectors SET fields_json = $1::jsonb

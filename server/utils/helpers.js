@@ -37,10 +37,21 @@ export function isValidAlphanumeric(value) {
   return /^[A-Za-z0-9][A-Za-z0-9\s.,\/-]*$/.test(s);
 }
 
+const COMMON_TYPO_TLDS = new Set([
+  'con', 'cmo', 'comm', 'om', 'cm', 'ocm', 'coom', 'coim', 'vom', 'xom',
+  'gnail', 'gamil', 'yaho', 'hotmil', 'outloo', 'inm', 'orgn',
+]);
+
 export function isValidEmail(value) {
-  const s = String(value || '').trim();
-  if (!s) return false;
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+  const s = String(value || '').trim().toLowerCase();
+  if (!s || s.length > 254 || s.includes('..')) return false;
+  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}$/.test(s)) return false;
+  const domain = s.split('@')[1] || '';
+  const labels = domain.split('.');
+  if (labels.some((lbl) => !lbl || lbl.startsWith('-') || lbl.endsWith('-'))) return false;
+  const tld = labels[labels.length - 1] || '';
+  if (COMMON_TYPO_TLDS.has(tld)) return false;
+  return true;
 }
 
 export function isValidVehicleReg(reg) {
@@ -58,8 +69,8 @@ export function isValidVehicleReg(reg) {
 export function calculateSectorPricing(sector, quantity = 1, fallbackPricing = {}) {
   const qty = Math.max(1, Math.min(10000, Number.parseInt(String(quantity), 10) || 1));
 
-  const rawUnitPrice = Number(sector?.sticker_price ?? fallbackPricing?.customer_price ?? fallbackPricing?.customerPrice ?? 450);
-  const unitPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0 ? Math.round(rawUnitPrice * 100) / 100 : 450;
+  const rawUnitPrice = Number(sector?.sticker_price ?? fallbackPricing?.customer_price ?? fallbackPricing?.customerPrice ?? 490);
+  const unitPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0 ? Math.round(rawUnitPrice * 100) / 100 : 490;
 
   const rawMrp = Number(sector?.mrp ?? fallbackPricing?.mrp ?? 799);
   const mrp = Number.isFinite(rawMrp) && rawMrp >= unitPrice ? Math.round(rawMrp * 100) / 100 : unitPrice;
