@@ -72,7 +72,7 @@ export function calculateSectorPricing(sector, quantity = 1, fallbackPricing = {
   const rawUnitPrice = Number(sector?.sticker_price ?? fallbackPricing?.customer_price ?? fallbackPricing?.customerPrice ?? 490);
   const unitPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice >= 0 ? Math.round(rawUnitPrice * 100) / 100 : 490;
 
-  const rawMrp = Number(sector?.mrp ?? fallbackPricing?.mrp ?? 799);
+  const rawMrp = Number(sector?.mrp ?? fallbackPricing?.mrp ?? 549);
   const mrp = Number.isFinite(rawMrp) && rawMrp >= unitPrice ? Math.round(rawMrp * 100) / 100 : unitPrice;
 
   const rawB2b = Number(sector?.b2b_price ?? fallbackPricing?.base_price ?? fallbackPricing?.basePrice ?? 25);

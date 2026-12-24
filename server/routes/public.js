@@ -23,11 +23,11 @@ export function createPublicRouter(db) {
     const globalPricing = priceRow.rows[0]?.value_json || {};
     const sectors = secRes.rows.map((s) => ({
       ...s,
-      sticker_price: Number(s.sticker_price ?? globalPricing.customer_price ?? 450),
-      mrp: Number(s.mrp ?? globalPricing.mrp ?? 799),
+      sticker_price: Number(s.sticker_price ?? globalPricing.customer_price ?? 490),
+      mrp: Number(s.mrp ?? globalPricing.mrp ?? 549),
       b2b_price: Number(s.b2b_price ?? globalPricing.base_price ?? 25),
-      gst_rate: Number(s.gst_rate ?? globalPricing.gst_rate ?? 18),
-      gst_enabled: s.gst_enabled !== false,
+      gst_rate: Number(s.gst_rate ?? globalPricing.gst_rate ?? 0),
+      gst_enabled: Boolean(s.gst_enabled),
       gst_inclusive: s.gst_inclusive !== false,
       delivery_fee: Number(s.delivery_fee ?? globalPricing.delivery_fee ?? 0),
       bulk_discount_qty: Number(s.bulk_discount_qty || 0),

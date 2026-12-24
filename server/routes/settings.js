@@ -14,14 +14,14 @@ export function createSettingsRouter(db) {
       gst_enabled: false,
       gst_rate: 0,
       customer_price: 490,
-      mrp: 799,
+      mrp: 549,
       delivery_fee: 0,
       custom_fees: [],
     };
     const webSec = webSecRow.rows[0];
     if (webSec) {
       val.customer_price = Number(webSec.sticker_price ?? val.customer_price ?? 490);
-      val.mrp = Number(webSec.mrp ?? val.mrp ?? 799);
+      val.mrp = Number(webSec.mrp ?? val.mrp ?? 549);
       val.base_price = Number(webSec.b2b_price ?? val.base_price ?? 25);
       val.gst_enabled = webSec.gst_enabled !== undefined ? Boolean(webSec.gst_enabled) : Boolean(val.gst_enabled);
       val.gst_rate = Number(webSec.gst_rate ?? val.gst_rate ?? 0);
@@ -37,7 +37,7 @@ export function createSettingsRouter(db) {
       gst_enabled: body.gst_enabled !== undefined ? Boolean(body.gst_enabled) : Boolean(body.gstEnabled),
       gst_rate: Number(body.gst_rate ?? body.gstRate ?? 0),
       customer_price: Number(body.customer_price ?? body.customerPrice ?? 490),
-      mrp: Number(body.mrp ?? 799),
+      mrp: Number(body.mrp ?? 549),
       delivery_fee: Number(body.delivery_fee ?? body.deliveryFee ?? 0),
       custom_fees: Array.isArray(body.custom_fees || body.customFees) ? (body.custom_fees || body.customFees) : [],
     };
