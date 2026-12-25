@@ -110,11 +110,9 @@ export function createCommerceRouter(db) {
       const orderVehicle = String(vehicleNo || '').toUpperCase().trim();
 
       const allocated = [];
-      const vehicles = [];
       for (let i = 0; i < qty; i++) {
         const padded = String(nextNum + i).padStart(4, '0');
         allocated.push(`${prefix}${padded}`);
-        vehicles.push(orderVehicle);
       }
 
       const startSerial = allocated[0] || '';
@@ -156,9 +154,9 @@ export function createCommerceRouter(db) {
           sticker_id, serial_number, sector_id, sector_name, sector_code,
           location_name, vehicle_reg_number, batch_id, design_json, status
         )
-        SELECT t.tag_id, t.tag_id, $2, $3, $4, $5, t.veh, $6, $7::jsonb, 'pending_registration'
-        FROM UNNEST($1::text[], $8::text[]) AS t(tag_id, veh)`,
-        [allocated, targetSector.id, targetSector.name, targetSector.code, locName, batchId, designJsonStr, vehicles]
+        SELECT t.tag_id, t.tag_id, $2, $3, $4, $5, '', $6, $7::jsonb, 'pending_registration'
+        FROM UNNEST($1::text[]) AS t(tag_id)`,
+        [allocated, targetSector.id, targetSector.name, targetSector.code, locName, batchId, designJsonStr]
       );
 
       return { allocated, sector: targetSector, batchId, batchCode };

@@ -441,7 +441,7 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
 
   const admin = await login('superadmin', 'Admin@123');
 
-  // Verify multi-sticker website order allocates BOTH serials with the same vehicle & records a qr_batches series
+  // Verify multi-sticker website order allocates all serials WITHOUT auto-linking vehicle before customer activation, and records qr_batches series
   assert.equal(Array.isArray(placedOrder.serialNumbers), true);
   assert.equal(placedOrder.serialNumbers.length, 2);
 
@@ -451,7 +451,7 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   assert.equal(seriesStickersRes.status, 200);
   assert.equal(seriesStickersRes.data.stickers.length, 2);
   for (const st of seriesStickersRes.data.stickers) {
-    assert.equal(st.vehicle_reg_number, 'MH01PO0987');
+    assert.equal(st.vehicle_reg_number, '');
     assert.equal(st.batch_code, placedOrder.orderId);
     assert.equal(st.status, 'pending_registration');
   }
@@ -473,7 +473,7 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   });
   assert.equal(batchStickersRes.status, 200);
   assert.equal(batchStickersRes.data.stickers.length, 2);
-  assert.ok(batchStickersRes.data.stickers.every((s) => s.vehicle_reg_number === 'MH01PO0987' && s.data_url));
+  assert.ok(batchStickersRes.data.stickers.every((s) => s.vehicle_reg_number === '' && s.data_url));
 
   for (const st of ['Printed', 'Dispatched', 'Out for Delivery', 'Delivered']) {
     const patchRes = await req(`/api/customer/orders/${placedOrder.id}/status`, {
