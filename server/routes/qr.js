@@ -10,6 +10,10 @@ export function createQrRouter(db, { requireAuth, requirePermission }) {
     return `
       SELECT q.*,
              b.batch_code,
+             b.source AS batch_source,
+             b.start_serial AS batch_start_serial,
+             b.end_serial AS batch_end_serial,
+             b.quantity AS batch_quantity,
              c.full_name AS customer_name,
              c.phone AS customer_phone,
              c.emergency_contact,
@@ -355,7 +359,7 @@ export function createQrRouter(db, { requireAuth, requirePermission }) {
     if (search) {
       const p = addParam(`%${String(search).trim()}%`);
       conditions.push(
-        `(q.sticker_id ILIKE ${p} OR q.serial_number ILIKE ${p} OR q.sector_name ILIKE ${p} OR q.location_name ILIKE ${p} OR q.vehicle_reg_number ILIKE ${p} OR c.full_name ILIKE ${p} OR c.phone ILIKE ${p})`
+        `(q.sticker_id ILIKE ${p} OR q.serial_number ILIKE ${p} OR q.sector_name ILIKE ${p} OR q.location_name ILIKE ${p} OR q.vehicle_reg_number ILIKE ${p} OR COALESCE(b.batch_code, '') ILIKE ${p} OR c.full_name ILIKE ${p} OR c.phone ILIKE ${p})`
       );
     }
 
@@ -367,6 +371,7 @@ export function createQrRouter(db, { requireAuth, requirePermission }) {
     const countQuery = `
       SELECT COUNT(*)::int AS total
       FROM qr_stickers q
+      LEFT JOIN qr_batches b ON b.id = q.batch_id
       LEFT JOIN customers c ON c.id = q.customer_id
       LEFT JOIN apartments a ON a.id = q.apartment_id
       ${whereClause}

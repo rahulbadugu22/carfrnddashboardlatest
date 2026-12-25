@@ -440,6 +440,41 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   assert.equal(unauthPatch.status, 401);
 
   const admin = await login('superadmin', 'Admin@123');
+
+  // Verify multi-sticker website order allocates BOTH serials with the same vehicle & records a qr_batches series
+  assert.equal(Array.isArray(placedOrder.serialNumbers), true);
+  assert.equal(placedOrder.serialNumbers.length, 2);
+
+  const seriesStickersRes = await req(`/api/qr?search=${encodeURIComponent(placedOrder.orderId)}`, {
+    token: admin.token,
+  });
+  assert.equal(seriesStickersRes.status, 200);
+  assert.equal(seriesStickersRes.data.stickers.length, 2);
+  for (const st of seriesStickersRes.data.stickers) {
+    assert.equal(st.vehicle_reg_number, 'MH01PO0987');
+    assert.equal(st.batch_code, placedOrder.orderId);
+    assert.equal(st.status, 'pending_registration');
+  }
+
+  const batchListRes = await req(`/api/qr/batches?search=${encodeURIComponent(placedOrder.orderId)}`, {
+    token: admin.token,
+  });
+  assert.equal(batchListRes.status, 200);
+  assert.equal(batchListRes.data.batches.length, 1);
+  const webBatch = batchListRes.data.batches[0];
+  assert.equal(webBatch.batch_code, placedOrder.orderId);
+  assert.equal(webBatch.source, 'website_order');
+  assert.equal(Number(webBatch.quantity), 2);
+  assert.equal(webBatch.start_serial, placedOrder.serialNumbers[0]);
+  assert.equal(webBatch.end_serial, placedOrder.serialNumbers[1]);
+
+  const batchStickersRes = await req(`/api/qr/batches/${webBatch.id}/stickers`, {
+    token: admin.token,
+  });
+  assert.equal(batchStickersRes.status, 200);
+  assert.equal(batchStickersRes.data.stickers.length, 2);
+  assert.ok(batchStickersRes.data.stickers.every((s) => s.vehicle_reg_number === 'MH01PO0987' && s.data_url));
+
   for (const st of ['Printed', 'Dispatched', 'Out for Delivery', 'Delivered']) {
     const patchRes = await req(`/api/customer/orders/${placedOrder.id}/status`, {
       method: 'PATCH',

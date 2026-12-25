@@ -395,7 +395,10 @@ export default function OrdersTab({ initialTab = 'orders' }) {
   const [copiedPayId, setCopiedPayId] = useState(null);
   const [editingTrackingOrderId, setEditingTrackingOrderId] = useState(null);
   const [trackingDraft, setTrackingDraft] = useState('');
-  const [previewQrId, setPreviewQrId] = useState(null);
+  const [previewQrState, setPreviewQrState] = useState(null);
+  const openQrPreview = (stickerId, stickerIds = null, orderContext = null) => {
+    setPreviewQrState({ stickerId, stickerIds, orderContext });
+  };
   const [approvedOutlets, setApprovedOutlets] = useState([]);
 
   const fetchCustomerOrders = useCallback(async () => {
@@ -1797,7 +1800,12 @@ export default function OrdersTab({ initialTab = 'orders' }) {
               </table>
             </div>
           </div>
-          <QrCodeModal stickerId={previewQrId} onClose={() => setPreviewQrId(null)} />
+          <QrCodeModal
+            stickerId={previewQrState?.stickerId}
+            stickerIds={previewQrState?.stickerIds}
+            orderContext={previewQrState?.orderContext}
+            onClose={() => setPreviewQrState(null)}
+          />
         </div>
       )}
 
@@ -2007,7 +2015,12 @@ export default function OrdersTab({ initialTab = 'orders' }) {
               </table>
             </div>
           </div>
-          <QrCodeModal stickerId={previewQrId} onClose={() => setPreviewQrId(null)} />
+          <QrCodeModal
+            stickerId={previewQrState?.stickerId}
+            stickerIds={previewQrState?.stickerIds}
+            orderContext={previewQrState?.orderContext}
+            onClose={() => setPreviewQrState(null)}
+          />
         </div>
       )}
 
@@ -2291,48 +2304,67 @@ export default function OrdersTab({ initialTab = 'orders' }) {
                             </td>
                             <td style={{ padding: '14px 18px' }}>
                               {ord.primarySerial || (ord.serialNumbers && ord.serialNumbers.length > 0) ? (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                                    {(ord.serialNumbers?.length ? ord.serialNumbers : [ord.primarySerial]).map((sn) => (
-                                      <span
-                                        key={sn}
+                                (() => {
+                                  const allSerials = ord.serialNumbers?.length
+                                    ? ord.serialNumbers
+                                    : [ord.primarySerial].filter(Boolean);
+                                  const orderCtx = {
+                                    orderId: ord.orderId,
+                                    vehicleNo: ord.vehicleNo,
+                                    customerName: ord.name,
+                                  };
+                                  return (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                        {allSerials.map((sn) => (
+                                          <button
+                                            key={sn}
+                                            type="button"
+                                            title={`Preview & download ${sn}`}
+                                            onClick={() => openQrPreview(sn, allSerials, orderCtx)}
+                                            style={{
+                                              display: 'inline-block',
+                                              background: '#FFF0F6',
+                                              border: '1px solid #FFD6E8',
+                                              color: '#BE185D',
+                                              padding: '2px 7px',
+                                              borderRadius: 6,
+                                              fontWeight: 800,
+                                              fontSize: '0.75rem',
+                                              fontFamily: 'monospace',
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            {sn}
+                                          </button>
+                                        ))}
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => openQrPreview(ord.primarySerial || allSerials[0], allSerials, orderCtx)}
                                         style={{
-                                          display: 'inline-block',
-                                          background: '#FFF0F6',
-                                          border: '1px solid #FFD6E8',
-                                          color: '#BE185D',
-                                          padding: '2px 7px',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 5,
+                                          background: '#F8FAFC',
+                                          border: '1px solid #CBD5E1',
                                           borderRadius: 6,
-                                          fontWeight: 800,
-                                          fontSize: '0.75rem',
-                                          fontFamily: 'monospace',
+                                          padding: '4px 9px',
+                                          fontSize: '0.72rem',
+                                          fontWeight: 700,
+                                          color: '#0F172A',
+                                          cursor: 'pointer',
+                                          width: 'fit-content',
                                         }}
                                       >
-                                        {sn}
-                                      </span>
-                                    ))}
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPreviewQrId(ord.primarySerial || ord.serialNumbers[0])}
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 5,
-                                      background: '#F8FAFC',
-                                      border: '1px solid #CBD5E1',
-                                      borderRadius: 6,
-                                      padding: '3px 8px',
-                                      fontSize: '0.72rem',
-                                      fontWeight: 700,
-                                      color: '#0F172A',
-                                      cursor: 'pointer',
-                                      width: 'fit-content',
-                                    }}
-                                  >
-                                    <QrCode size={12} color="#FF2B85" /> View / Print QR
-                                  </button>
-                                </div>
+                                        <QrCode size={12} color="#FF2B85" />{' '}
+                                        {allSerials.length > 1
+                                          ? `View / Print All (${allSerials.length}) QRs`
+                                          : 'View / Print QR'}
+                                      </button>
+                                    </div>
+                                  );
+                                })()
                               ) : (
                                 <span style={{ color: '#94A3B8', fontSize: '0.78rem' }}>—</span>
                               )}
@@ -2352,7 +2384,7 @@ export default function OrdersTab({ initialTab = 'orders' }) {
                                 {ord.vehicleNo || 'N/A'}
                               </span>
                               <div style={{ fontWeight: 800, color: '#0F172A', marginTop: 4 }}>
-                                ₹{ord.totalPrice || 450}
+                                ₹{ord.totalPrice || 490}
                               </div>
                               <div style={{ fontSize: '0.72rem', color: '#64748B' }}>
                                 {ord.quantity || 1} tag(s)
@@ -2557,7 +2589,12 @@ export default function OrdersTab({ initialTab = 'orders' }) {
               </table>
             </div>
           </div>
-          <QrCodeModal stickerId={previewQrId} onClose={() => setPreviewQrId(null)} />
+          <QrCodeModal
+            stickerId={previewQrState?.stickerId}
+            stickerIds={previewQrState?.stickerIds}
+            orderContext={previewQrState?.orderContext}
+            onClose={() => setPreviewQrState(null)}
+          />
         </div>
       )}
 

@@ -69,7 +69,7 @@ export function createCommerceRouter(db) {
   }
 
   // Helper: allocate sequential CF-${CODE}-XXXX stickers safely under concurrency
-  async function allocateWebsiteOrderStickers(qty, { vehicleNo, address, buyerName, sectorId, sectorCode }, existingClient = null) {
+  async function allocateWebsiteOrderStickers(qty, { orderId, vehicleNo, address, buyerName, sectorId, sectorCode }, existingClient = null) {
     const run = async (client) => {
       let targetSector = null;
       if (sectorId) {
@@ -102,32 +102,66 @@ export function createCommerceRouter(db) {
          WHERE sticker_id LIKE $1`,
         [`${prefix}%`]
       );
-      let nextNum = Number(maxRes.rows[0]?.max_num || 0) + 1;
+      const nextNum = Number(maxRes.rows[0]?.max_num || 0) + 1;
 
       const designRow = (await client.query(`SELECT value_json FROM platform_settings WHERE key = 'qr_design'`)).rows[0];
       const designJsonStr = JSON.stringify(designRow?.value_json || {});
       const locName = String(address || buyerName || `${targetSector.name} Order`).slice(0, 120);
-      const firstVeh = String(vehicleNo || '').toUpperCase();
+      const orderVehicle = String(vehicleNo || '').toUpperCase().trim();
 
       const allocated = [];
       const vehicles = [];
       for (let i = 0; i < qty; i++) {
         const padded = String(nextNum + i).padStart(4, '0');
         allocated.push(`${prefix}${padded}`);
-        vehicles.push(i === 0 ? firstVeh : '');
+        vehicles.push(orderVehicle);
       }
+
+      const startSerial = allocated[0] || '';
+      const endSerial = allocated[allocated.length - 1] || startSerial;
+      const batchCode = String(orderId || `WEB-${startSerial}-${endSerial}`).trim();
+      const batchRes = await client.query(
+        `INSERT INTO qr_batches (
+          batch_code, district, dealer_name, showroom_name, quantity,
+          start_serial, end_serial, tokens_json, downloaded_by,
+          sector_id, sector_name, sector_code, location_name,
+          design_json, source
+        ) VALUES ($1, '', $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13::jsonb, 'website_order')
+        ON CONFLICT (batch_code) DO UPDATE SET
+          quantity = EXCLUDED.quantity,
+          start_serial = EXCLUDED.start_serial,
+          end_serial = EXCLUDED.end_serial,
+          tokens_json = EXCLUDED.tokens_json
+        RETURNING id`,
+        [
+          batchCode,
+          targetSector.name,
+          orderVehicle ? `${orderVehicle} • ${locName}` : locName,
+          qty,
+          startSerial,
+          endSerial,
+          JSON.stringify(allocated),
+          String(buyerName || 'Website Customer'),
+          targetSector.id,
+          targetSector.name,
+          targetSector.code,
+          locName,
+          designJsonStr,
+        ]
+      );
+      const batchId = batchRes.rows[0]?.id || null;
 
       await client.query(
         `INSERT INTO qr_stickers (
           sticker_id, serial_number, sector_id, sector_name, sector_code,
-          location_name, vehicle_reg_number, design_json, status
+          location_name, vehicle_reg_number, batch_id, design_json, status
         )
-        SELECT t.tag_id, t.tag_id, $2, $3, $4, $5, t.veh, $6::jsonb, 'pending_registration'
-        FROM UNNEST($1::text[], $7::text[]) AS t(tag_id, veh)`,
-        [allocated, targetSector.id, targetSector.name, targetSector.code, locName, designJsonStr, vehicles]
+        SELECT t.tag_id, t.tag_id, $2, $3, $4, $5, t.veh, $6, $7::jsonb, 'pending_registration'
+        FROM UNNEST($1::text[], $8::text[]) AS t(tag_id, veh)`,
+        [allocated, targetSector.id, targetSector.name, targetSector.code, locName, batchId, designJsonStr, vehicles]
       );
 
-      return { allocated, sector: targetSector };
+      return { allocated, sector: targetSector, batchId, batchCode };
     };
     return existingClient ? run(existingClient) : withTransaction(db, run);
   }
@@ -323,6 +357,7 @@ export function createCommerceRouter(db) {
       const { allocated: serialNumbers, sector: allocatedSector } = await allocateWebsiteOrderStickers(
         qty,
         {
+          orderId,
           vehicleNo: cleanVehicle,
           address: cleanAddress,
           buyerName: cleanName,

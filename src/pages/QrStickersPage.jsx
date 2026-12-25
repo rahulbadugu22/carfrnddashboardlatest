@@ -1594,6 +1594,21 @@ export default function QrStickersPage() {
                       </div>
                       <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
                         {b.created_at ? new Date(b.created_at).toLocaleString('en-IN') : ''}
+                        {b.source === 'website_order' && (
+                          <span
+                            style={{
+                              marginLeft: 6,
+                              padding: '1px 6px',
+                              borderRadius: 999,
+                              background: '#FFF0F6',
+                              color: '#BE185D',
+                              fontWeight: 700,
+                              fontSize: 10.5,
+                            }}
+                          >
+                            Website Order
+                          </span>
+                        )}
                         {b.source === 'regenerate' && (
                           <span
                             style={{
@@ -1811,6 +1826,30 @@ export default function QrStickersPage() {
                         {s.serial_number}
                       </div>
                     )}
+                    {s.batch_code && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch(s.batch_code);
+                          setPage(1);
+                        }}
+                        title={`Filter series ${s.batch_code}`}
+                        className="mono"
+                        style={{
+                          marginTop: 4,
+                          border: '1px solid #E2E8F0',
+                          background: s.batch_source === 'website_order' ? '#FFF0F6' : '#F8FAFC',
+                          color: s.batch_source === 'website_order' ? '#BE185D' : '#334155',
+                          borderRadius: 6,
+                          padding: '1px 6px',
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Series: {s.batch_code}
+                      </button>
+                    )}
                   </td>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1868,7 +1907,14 @@ export default function QrStickersPage() {
                         </div>
                       </>
                     ) : (
-                      <span style={{ color: '#94A3B8' }}>Unassigned stock</span>
+                      <div>
+                        <span style={{ color: '#94A3B8' }}>Unassigned stock</span>
+                        {s.batch_source === 'website_order' && s.batch_code && (
+                          <div style={{ fontSize: 11, color: '#BE185D', fontWeight: 600, marginTop: 2 }}>
+                            Order {s.batch_code} • Awaiting activation
+                          </div>
+                        )}
+                      </div>
                     )}
                   </td>
                   <td className="mono">
