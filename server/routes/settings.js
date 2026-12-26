@@ -159,7 +159,12 @@ export function createSettingsRouter(db) {
 
   // Parking Alert Reasons CRUD
   router.get('/settings/parking-reasons', async (req, res) => {
-    const rows = (await db.query(`SELECT * FROM parking_reasons ORDER BY sort_order ASC, id ASC`)).rows;
+    const activeOnly = String(req.query.active || '').toLowerCase() === 'true';
+    const rows = (
+      await db.query(
+        `SELECT * FROM parking_reasons ${activeOnly ? 'WHERE is_active = TRUE' : ''} ORDER BY sort_order ASC, id ASC`
+      )
+    ).rows;
     res.json({ reasons: rows });
   });
 

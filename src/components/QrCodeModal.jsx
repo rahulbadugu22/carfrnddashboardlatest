@@ -17,8 +17,27 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState('');
   const [error, setError] = useState('');
+  const [readyDownload, setReadyDownload] = useState(null);
   const stickerRef = useRef(null);
   const batchCardRefs = useRef({});
+
+  const triggerBlobDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    setReadyDownload((prev) => {
+      if (prev?.url) {
+        try { URL.revokeObjectURL(prev.url); } catch {}
+      }
+      return { url, filename };
+    });
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const seriesKey = seriesIds.join('|');
 
@@ -68,11 +87,9 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
     if (!stickerRef.current) return;
     setBusyAction('single-png');
     try {
-      const canvas = await html2canvas(stickerRef.current, { scale: 3, useCORS: true, backgroundColor: null });
-      const link = document.createElement('a');
-      link.href = canvas.toDataURL('image/png');
-      link.download = `carfrnd-sticker-${activeId}.png`;
-      link.click();
+      const canvas = await html2canvas(stickerRef.current, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (blob) triggerBlobDownload(blob, `carfrnd-sticker-${activeId}.png`);
     } finally {
       setBusyAction('');
     }
@@ -109,7 +126,7 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
     }
   };
 
-  const captureSeriesCanvases = async (scale = 3, backgroundColor = null) => {
+  const captureSeriesCanvases = async (scale = 2, backgroundColor = '#ffffff') => {
     const captured = [];
     for (const id of seriesIds) {
       const el = batchCardRefs.current[id];
@@ -121,7 +138,9 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
         backgroundColor,
         logging: false,
       });
-      captured.push({ id, item: qrMap[id], canvas });
+      if (canvas && canvas.width > 0 && canvas.height > 0) {
+        captured.push({ id, item: qrMap[id], canvas });
+      }
     }
     return captured;
   };
@@ -131,7 +150,7 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
     setBusyAction('all-pdf');
     setError('');
     try {
-      const captured = await captureSeriesCanvases(3, null);
+      const captured = await captureSeriesCanvases(2, '#ffffff');
       if (!captured.length) return;
       const pdf = new jsPDF({
         orientation: 'portrait',
@@ -177,7 +196,8 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
         pdf.addImage(imgData, 'PNG', drawX, drawY, drawW, drawH, undefined, 'FAST');
       }
 
-      pdf.save(`carfrnd-${filePrefix}-${seriesIds.length}-stickers.pdf`);
+      const pdfBlob = pdf.output('blob');
+      triggerBlobDownload(pdfBlob, `carfrnd-${filePrefix}-${seriesIds.length}-stickers.pdf`);
     } catch (err) {
       setError(err.message || 'Failed to export all stickers PDF');
     } finally {
@@ -191,7 +211,7 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
     setError('');
     try {
       const zip = new JSZip();
-      const captured = await captureSeriesCanvases(3, '#ffffff');
+      const captured = await captureSeriesCanvases(2, '#ffffff');
       for (const { id, canvas } of captured) {
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (blob) {
@@ -206,10 +226,7 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
       ].join('\n');
       zip.file('manifest.csv', csvRows);
       const out = await zip.generateAsync({ type: 'blob' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(out);
-      link.download = `carfrnd-${filePrefix}-${seriesIds.length}-stickers.zip`;
-      link.click();
+      triggerBlobDownload(out, `carfrnd-${filePrefix}-${seriesIds.length}-stickers.zip`);
     } catch (err) {
       setError(err.message || 'Failed to package PNG ZIP');
     } finally {
@@ -468,44 +485,79 @@ export default function QrCodeModal({ stickerId, stickerIds = null, orderContext
                 <ExternalLink size={14} /> Open Scan Page
               </a>
             </div>
+
+            {readyDownload && (
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: '8px 12px',
+                  background: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
+                  borderRadius: 10,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  fontSize: 12,
+                  color: '#065F46',
+                }}
+              >
+                <span className="mono" style={{ fontWeight: 700 }}>{readyDownload.filename}</span>
+                <a
+                  href={readyDownload.url}
+                  download={readyDownload.filename}
+                  className="btn btn-primary btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Download size={13} /> Tap to Save File
+                </a>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Hidden full series render tree for multi-sticker PDF / PNG ZIP / Print exports */}
+        {/* Hidden full series render tree at (0,0) inside 0x0 hidden box for reliable mobile & desktop capture */}
         {isMultiSeries && (
           <div
             aria-hidden="true"
             style={{
               position: 'fixed',
-              left: -99999,
+              left: 0,
               top: 0,
+              width: 0,
+              height: 0,
+              overflow: 'hidden',
               pointerEvents: 'none',
-              opacity: 1,
+              zIndex: -1,
             }}
           >
-            {seriesIds.map((id) => {
-              const item = qrMap[id];
-              if (!item) return null;
-              return (
-                <div
-                  key={id}
-                  ref={(el) => {
-                    if (el) batchCardRefs.current[id] = el;
-                    else delete batchCardRefs.current[id];
-                  }}
-                >
-                  <StickerCardPreview
-                    stickerId={item.sticker_id}
-                    serialNumber={item.serial_number}
-                    sectorName={item.sector_name || 'Smart Tag'}
-                    sectorCode={item.sector_code || ''}
-                    locationName={item.location_name || ''}
-                    qrDataUrl={item.data_url}
-                    design={item.design_json}
-                  />
-                </div>
-              );
-            })}
+            <div style={{ width: 540 }}>
+              {seriesIds.map((id) => {
+                const item = qrMap[id];
+                if (!item) return null;
+                return (
+                  <div
+                    key={id}
+                    ref={(el) => {
+                      if (el) batchCardRefs.current[id] = el;
+                      else delete batchCardRefs.current[id];
+                    }}
+                    style={{ display: 'inline-block' }}
+                  >
+                    <StickerCardPreview
+                      stickerId={item.sticker_id}
+                      serialNumber={item.serial_number}
+                      sectorName={item.sector_name || 'Smart Tag'}
+                      sectorCode={item.sector_code || ''}
+                      locationName={item.location_name || ''}
+                      qrDataUrl={item.data_url}
+                      design={item.design_json}
+                    />
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

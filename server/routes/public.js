@@ -130,12 +130,20 @@ export function createPublicRouter(db) {
       });
     }
 
+    const reasonsRes = await db.query(
+      `SELECT id, code, title, description, category, icon, severity
+       FROM parking_reasons
+       WHERE is_active = TRUE
+       ORDER BY sort_order ASC, id ASC`
+    );
+
     return res.json({
       sticker_id: sticker.sticker_id,
       status: 'active',
       accessible: true,
       requires_registration: false,
       call_only: true,
+      reasons: reasonsRes.rows,
     });
   });
 

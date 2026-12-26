@@ -671,43 +671,87 @@ export function createOperationsRouter(db) {
 
   const createBystanderAlert = async (req, res) => {
     const b = req.body || {};
-    const stickerId = String(b.serialNumber || b.token || '');
-    const vehicleNo = String(b.vehicleNo || '');
-    const reasonTitle = String(b.reasonTitle || 'Parking Alert');
+    const stickerIdInput = String(b.stickerId || b.serialNumber || b.token || '').trim();
+    const vehicleNo = String(b.vehicleNo || '').trim();
+    const customMessage = String(b.customMessage || '').trim();
+    const senderPhone = String(b.senderPhone || '').replace(/\D/g, '').slice(-10);
+    let reasonCode = String(b.reasonCode || 'CUSTOM_ALERT').trim();
+    let reasonTitle = String(b.reasonTitle || '').trim();
 
+    let resolvedStickerId = stickerIdInput;
+    let ownerRow = null;
+    if (stickerIdInput) {
+      ownerRow = (
+        await db.query(
+          `SELECT q.sticker_id, q.status, q.vehicle_reg_number, c.phone AS owner_phone
+           FROM qr_stickers q
+           LEFT JOIN customers c ON c.id = q.customer_id
+           WHERE UPPER(q.sticker_id) = UPPER($1)
+              OR UPPER(COALESCE(q.serial_number, '')) = UPPER($1)
+           LIMIT 1`,
+          [stickerIdInput]
+        )
+      ).rows[0] || null;
+      if (ownerRow) {
+        if (ownerRow.status === 'deactivated') {
+          return res.status(403).json({ error: 'This CarFrnd Tag has been deactivated and cannot receive alerts.' });
+        }
+        resolvedStickerId = ownerRow.sticker_id;
+      }
+    }
+
+    if (!reasonTitle && reasonCode) {
+      const reasonRow = (
+        await db.query(`SELECT title FROM parking_reasons WHERE UPPER(code) = UPPER($1) LIMIT 1`, [reasonCode])
+      ).rows[0];
+      if (reasonRow?.title) reasonTitle = reasonRow.title;
+    }
+    if (!reasonTitle) reasonTitle = 'Parking Alert';
+
+    const resolvedVehicleNo = vehicleNo || String(ownerRow?.vehicle_reg_number || '').trim();
     const inserted = await db.query(
       `INSERT INTO bystander_alerts (sticker_id, vehicle_no, reason_code, reason_title, custom_message, sender_phone, status)
        VALUES ($1,$2,$3,$4,$5,$6,'Active') RETURNING *`,
       [
-        stickerId,
-        vehicleNo,
-        String(b.reasonCode || 'CUSTOM_ALERT'),
+        resolvedStickerId,
+        resolvedVehicleNo,
+        reasonCode,
         reasonTitle,
-        String(b.customMessage || ''),
-        String(b.senderPhone || ''),
+        customMessage,
+        senderPhone,
       ]
     );
 
-    if (stickerId) {
-      const ownerRow = (
-        await db.query(
-          `SELECT c.phone AS owner_phone, q.vehicle_reg_number
-           FROM qr_stickers q
-           LEFT JOIN customers c ON c.id = q.customer_id
-           WHERE q.sticker_id = $1`,
-          [stickerId]
-        )
-      ).rows[0];
-      if (ownerRow?.owner_phone) {
-        await sendParkingAlertSMS({
-          mobile: ownerRow.owner_phone,
-          vehicleNo: vehicleNo || ownerRow.vehicle_reg_number,
-          reason: reasonTitle,
-        }).catch((err) => console.warn('Alert SMS dispatch skipped:', err.message));
-      }
+    let smsResult = null;
+    if (ownerRow?.owner_phone) {
+      const smsReason = customMessage ? `${reasonTitle} (${customMessage.slice(0, 60)})` : reasonTitle;
+      smsResult = await sendParkingAlertSMS({
+        mobile: ownerRow.owner_phone,
+        vehicleNo: resolvedVehicleNo,
+        reason: smsReason,
+      }).catch((err) => {
+        console.warn('Alert SMS dispatch skipped:', err.message);
+        return { success: false, message: err.message };
+      });
     }
 
-    res.status(201).json({ success: true, ok: true, alert: inserted.rows[0] });
+    const row = inserted.rows[0];
+    res.status(201).json({
+      success: true,
+      ok: true,
+      smsDispatched: Boolean(smsResult?.success),
+      smsSimulated: Boolean(smsResult?.simulated),
+      smsMessage: smsResult?.message || 'Alert recorded',
+      alert: {
+        id: row.id,
+        sticker_id: row.sticker_id,
+        reason_code: row.reason_code,
+        reason_title: row.reason_title,
+        custom_message: row.custom_message,
+        status: row.status,
+        created_at: row.created_at,
+      },
+    });
   };
   router.post('/alerts', createBystanderAlert);
   router.post('/public/alerts', createBystanderAlert);
@@ -1073,6 +1117,9 @@ export function createOperationsRouter(db) {
         vehicleNo: r.vehicle_no,
         quantity: r.quantity,
         unitPrice: Number(r.unit_price),
+        discountAmount: Number(r.discount_amount || 0),
+        gstAmount: Number(r.gst_amount || 0),
+        deliveryFee: Number(r.delivery_fee || 0),
         totalPrice: Number(r.total_price),
         address: r.address,
         trackingNumber: r.tracking_number,

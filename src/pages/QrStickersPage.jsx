@@ -68,6 +68,9 @@ export default function QrStickersPage() {
   const [generating, setGenerating] = useState(false);
   const [generatedBatch, setGeneratedBatch] = useState([]);
   const [exporting, setExporting] = useState('');
+  const [exportProgress, setExportProgress] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [readyDownload, setReadyDownload] = useState(null);
 
   // Dynamic Sticker Design Studio state
   const [design, setDesign] = useState(DEFAULT_QR_DESIGN);
@@ -115,6 +118,7 @@ export default function QrStickersPage() {
   });
 
   const batchCardsRef = useRef(null);
+  const exportCardsRef = useRef(null);
   const batchSectionRef = useRef(null);
 
   // Batch History & Bulk Regeneration state
@@ -122,6 +126,7 @@ export default function QrStickersPage() {
   const [batchSearch, setBatchSearch] = useState('');
   const [batchActionId, setBatchActionId] = useState('');
   const [regenTargetBatch, setRegenTargetBatch] = useState(null);
+  const [regenMode, setRegenMode] = useState('same_series'); // 'same_series' | 'new_batch'
   const [regenCount, setRegenCount] = useState(10);
   const [regenUseCurrentDesign, setRegenUseCurrentDesign] = useState(true);
 
@@ -287,8 +292,8 @@ export default function QrStickersPage() {
       description: '',
       accent_color: '#1E3A8A',
       default_tagline: '',
-      sticker_price: 450,
-      mrp: 799,
+      sticker_price: 0,
+      mrp: 0,
       b2b_price: 25,
       gst_rate: 0,
       gst_enabled: false,
@@ -312,8 +317,8 @@ export default function QrStickersPage() {
       description: sector.description || '',
       accent_color: sector.accent_color || '#1E3A8A',
       default_tagline: sector.default_tagline || '',
-      sticker_price: Number(sector.sticker_price ?? 450),
-      mrp: Number(sector.mrp ?? 799),
+      sticker_price: Number(sector.sticker_price ?? 0),
+      mrp: Number(sector.mrp ?? 0),
       b2b_price: Number(sector.b2b_price ?? 25),
       gst_rate: Number(sector.gst_rate ?? 0),
       gst_enabled: Boolean(sector.gst_enabled),
@@ -476,9 +481,47 @@ export default function QrStickersPage() {
     }
   };
 
+  const triggerBlobDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    setReadyDownload((prev) => {
+      if (prev?.url) {
+        try { URL.revokeObjectURL(prev.url); } catch {}
+      }
+      return { url, filename };
+    });
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const waitForContainerImages = async (rootEl) => {
+    if (!rootEl) return;
+    const imgs = Array.from(rootEl.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map((img) => {
+        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+        return new Promise((resolve) => {
+          const timer = setTimeout(resolve, 1500);
+          const done = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+        });
+      })
+    );
+  };
+
   // Export helpers for the generated batch
   const handleDownloadBatchCsv = () => {
     if (!generatedBatch.length) return;
+    setExportError('');
     const headers = ['tag_id', 'serial_number', 'sector_name', 'sector_code', 'location_name', 'status', 'qr_url'];
     const rows = generatedBatch.map((s) => [
       s.sticker_id,
@@ -491,18 +534,22 @@ export default function QrStickersPage() {
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `carfrnd-${(generatedBatch[0]?.sector_code || 'QR').toLowerCase()}-batch.csv`;
-    link.click();
+    triggerBlobDownload(blob, `carfrnd-${(generatedBatch[0]?.sector_code || 'QR').toLowerCase()}-batch.csv`);
   };
 
   const handleDownloadBatchPdf = async (paperFormat = 'a4') => {
-    if (!generatedBatch.length || !batchCardsRef.current) return;
+    const containerEl = exportCardsRef.current || batchCardsRef.current;
+    if (!generatedBatch.length || !containerEl) return;
     const isA3 = paperFormat === 'a3';
     setExporting(isA3 ? 'pdf-a3' : 'pdf-a4');
+    setExportError('');
+    setExportProgress(`0/${generatedBatch.length}`);
     try {
-      const cards = Array.from(batchCardsRef.current.querySelectorAll('[data-batch-card="true"]'));
+      await waitForContainerImages(containerEl);
+      const cards = Array.from(containerEl.querySelectorAll('[data-batch-card="true"]'));
+      if (!cards.length) {
+        throw new Error('Sticker cards are still rendering. Please try again.');
+      }
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
@@ -521,6 +568,7 @@ export default function QrStickersPage() {
       const marginY = (pageHeight - (rows * cellHeight + (rows - 1) * gapY)) / 2;
 
       for (let i = 0; i < cards.length; i += 1) {
+        setExportProgress(`${i + 1}/${cards.length}`);
         const itemIndexOnPage = i % stickersPerPage;
         if (itemIndexOnPage === 0 && i > 0) {
           pdf.addPage();
@@ -532,11 +580,14 @@ export default function QrStickersPage() {
 
         const targetEl = cards[i].firstElementChild || cards[i];
         const canvas = await html2canvas(targetEl, {
-          scale: 3,
+          scale: 2,
           useCORS: true,
-          backgroundColor: null,
+          backgroundColor: '#ffffff',
           logging: false,
         });
+        if (!canvas || canvas.width === 0 || canvas.height === 0) {
+          throw new Error(`Sticker #${i + 1} could not be rendered.`);
+        }
         const imgData = canvas.toDataURL('image/png');
         const fitScale = Math.min(cellWidth / canvas.width, cellHeight / canvas.height);
         const drawW = canvas.width * fitScale;
@@ -553,23 +604,40 @@ export default function QrStickersPage() {
 
         pdf.addImage(imgData, 'PNG', drawX, drawY, drawW, drawH, undefined, 'FAST');
       }
-      pdf.save(`carfrnd-${(generatedBatch[0]?.sector_code || 'QR').toLowerCase()}-${paperFormat}-sheet.pdf`);
+      const filename = `carfrnd-${(generatedBatch[0]?.sector_code || 'QR').toLowerCase()}-${paperFormat}-sheet.pdf`;
+      const pdfBlob = pdf.output('blob');
+      triggerBlobDownload(pdfBlob, filename);
     } catch (err) {
-      setError(err.message || 'Failed to export PDF');
+      const msg = err?.message || 'Failed to export PDF';
+      setExportError(msg);
+      setError(msg);
     } finally {
       setExporting('');
+      setExportProgress('');
     }
   };
 
   const handleDownloadBatchZip = async () => {
-    if (!generatedBatch.length || !batchCardsRef.current) return;
+    const containerEl = exportCardsRef.current || batchCardsRef.current;
+    if (!generatedBatch.length || !containerEl) return;
     setExporting('zip');
+    setExportError('');
+    setExportProgress(`0/${generatedBatch.length}`);
     try {
+      await waitForContainerImages(containerEl);
       const zip = new JSZip();
-      const cards = Array.from(batchCardsRef.current.querySelectorAll('[data-batch-card="true"]'));
+      const cards = Array.from(containerEl.querySelectorAll('[data-batch-card="true"]'));
+      if (!cards.length) {
+        throw new Error('Sticker cards are still rendering. Please try again.');
+      }
       for (let i = 0; i < cards.length; i += 1) {
+        setExportProgress(`${i + 1}/${cards.length}`);
         const item = generatedBatch[i];
-        const canvas = await html2canvas(cards[i], { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+        const targetEl = cards[i].firstElementChild || cards[i];
+        const canvas = await html2canvas(targetEl, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+        if (!canvas || canvas.width === 0 || canvas.height === 0) {
+          throw new Error(`Sticker #${i + 1} could not be rendered.`);
+        }
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (blob) {
           zip.file(`${item.sticker_id}_${item.serial_number || 'sticker'}.png`, blob);
@@ -581,14 +649,14 @@ export default function QrStickersPage() {
       ].join('\n');
       zip.file('manifest.csv', csvRows);
       const out = await zip.generateAsync({ type: 'blob' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(out);
-      link.download = `carfrnd-${(generatedBatch[0]?.sector_code || 'QR').toLowerCase()}-pack.zip`;
-      link.click();
+      triggerBlobDownload(out, `carfrnd-${(generatedBatch[0]?.sector_code || 'QR').toLowerCase()}-pack.zip`);
     } catch (err) {
-      setError(err.message || 'Failed to export ZIP');
+      const msg = err?.message || 'Failed to export ZIP';
+      setExportError(msg);
+      setError(msg);
     } finally {
       setExporting('');
+      setExportProgress('');
     }
   };
 
@@ -791,7 +859,9 @@ export default function QrStickersPage() {
                       border: '1px solid #A7F3D0',
                     }}
                   >
-                    ₹{Number(sec.sticker_price ?? 450)} / tag
+                    {Number(sec.sticker_price || 0) > 0
+                      ? `₹${Number(sec.sticker_price)} / tag`
+                      : `B2B ₹${Number(sec.b2b_price ?? 25)} / tag`}
                     {Number(sec.bulk_discount_qty || 0) > 0 && Number(sec.bulk_discount_percent || 0) > 0
                       ? ` • ${sec.bulk_discount_percent}% off ${sec.bulk_discount_qty}+`
                       : ''}
@@ -1475,7 +1545,7 @@ export default function QrStickersPage() {
                 onClick={handleDownloadBatchZip}
                 disabled={Boolean(exporting)}
               >
-                <Download size={14} /> {exporting === 'zip' ? 'Packaging ZIP...' : 'Download PNG ZIP'}
+                <Download size={14} /> {exporting === 'zip' ? `Packaging ZIP ${exportProgress}...` : 'Download PNG ZIP'}
               </button>
               <button
                 type="button"
@@ -1483,7 +1553,7 @@ export default function QrStickersPage() {
                 onClick={() => handleDownloadBatchPdf('a4')}
                 disabled={Boolean(exporting)}
               >
-                <Download size={14} /> {exporting === 'pdf-a4' ? 'Building A4...' : 'Download A4 Sheet PDF (8/page)'}
+                <Download size={14} /> {exporting === 'pdf-a4' ? `Building A4 ${exportProgress}...` : 'Download A4 Sheet PDF (8/page)'}
               </button>
               <button
                 type="button"
@@ -1491,17 +1561,58 @@ export default function QrStickersPage() {
                 onClick={() => handleDownloadBatchPdf('a3')}
                 disabled={Boolean(exporting)}
               >
-                <Layers size={14} /> {exporting === 'pdf-a3' ? 'Building A3...' : 'Download A3 Sheet PDF (15/page • 3/row)'}
+                <Layers size={14} /> {exporting === 'pdf-a3' ? `Building A3 ${exportProgress}...` : 'Download A3 Sheet PDF (15/page • 3/row)'}
               </button>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => setGeneratedBatch([])}
+                onClick={() => {
+                  setGeneratedBatch([]);
+                  setReadyDownload(null);
+                  setExportError('');
+                }}
               >
                 <X size={14} />
               </button>
             </div>
           </div>
+
+          {exportError && (
+            <div className="alert alert-error" style={{ marginTop: 10, marginBottom: 4 }}>
+              {exportError}
+            </div>
+          )}
+
+          {readyDownload && (
+            <div
+              style={{
+                marginTop: 10,
+                padding: '9px 14px',
+                background: '#ECFDF5',
+                border: '1px solid #A7F3D0',
+                borderRadius: 10,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                fontSize: 12.5,
+                color: '#065F46',
+              }}
+            >
+              <span>
+                File prepared: <strong className="mono">{readyDownload.filename}</strong>
+              </span>
+              <a
+                href={readyDownload.url}
+                download={readyDownload.filename}
+                className="btn btn-primary btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <Download size={13} /> Tap to Save File
+              </a>
+            </div>
+          )}
 
           <div
             ref={batchCardsRef}
@@ -1538,6 +1649,37 @@ export default function QrStickersPage() {
                 </button>
               </div>
             ))}
+          </div>
+
+          {/* Off-screen unclipped full-resolution cards at (0,0) inside 0x0 hidden box for reliable mobile & desktop capture */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'fixed',
+              left: 0,
+              top: 0,
+              width: 0,
+              height: 0,
+              overflow: 'hidden',
+              pointerEvents: 'none',
+              zIndex: -1,
+            }}
+          >
+            <div ref={exportCardsRef} style={{ width: 540 }}>
+              {generatedBatch.map((item) => (
+                <div key={`export-${item.sticker_id}`} data-batch-card="true" style={{ display: 'inline-block' }}>
+                  <StickerCardPreview
+                    stickerId={item.sticker_id}
+                    serialNumber={item.serial_number}
+                    sectorName={item.sector_name}
+                    sectorCode={item.sector_code}
+                    locationName={item.location_name}
+                    qrDataUrl={item.data_url}
+                    design={item.design_json || design}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -1716,8 +1858,9 @@ export default function QrStickersPage() {
                           disabled={busy}
                           onClick={() => {
                             setRegenTargetBatch(b);
+                            setRegenMode('same_series');
                             setRegenCount(Number(b.quantity || 10));
-                            setRegenUseCurrentDesign(true);
+                            setRegenUseCurrentDesign(false);
                           }}
                         >
                           <RefreshCw size={13} /> Regenerate Bulk
@@ -2129,7 +2272,9 @@ export default function QrStickersPage() {
                       Dynamic Sector Pricing, GST &amp; Bulk Discounts
                     </div>
                     <div style={{ fontSize: 12, color: '#047857' }}>
-                      Website checkout, Razorpay orders &amp; B2B calculations automatically use these rates for <strong>{sectorForm.name || 'this sector'}</strong>.
+                      {String(sectorForm.code || '').toUpperCase() === 'WEB'
+                        ? <>Website checkout &amp; Razorpay orders automatically use these rates for <strong>{sectorForm.name || 'Website Orders'}</strong>.</>
+                        : <>Pricing is optional for <strong>{sectorForm.name || 'this sector'}</strong> (leave Customer Price blank or 0 if not sold online).</>}
                     </div>
                   </div>
                   <div
@@ -2143,13 +2288,14 @@ export default function QrStickersPage() {
                       color: '#065F46',
                     }}
                   >
-                    1 Tag Payable:{' '}
-                    ₹{(() => {
-                      const p = Number(sectorForm.sticker_price || 0);
-                      const gst = sectorForm.gst_enabled && !sectorForm.gst_inclusive ? (p * Number(sectorForm.gst_rate || 0)) / 100 : 0;
-                      const del = Number(sectorForm.delivery_fee || 0);
-                      return (p + gst + del).toFixed(2).replace(/\.00$/, '');
-                    })()}
+                    {Number(sectorForm.sticker_price || 0) > 0
+                      ? (() => {
+                          const p = Number(sectorForm.sticker_price || 0);
+                          const gst = sectorForm.gst_enabled && !sectorForm.gst_inclusive ? (p * Number(sectorForm.gst_rate || 0)) / 100 : 0;
+                          const del = Number(sectorForm.delivery_fee || 0);
+                          return `1 Tag Payable: ₹${(p + gst + del).toFixed(2).replace(/\.00$/, '')}`;
+                        })()
+                      : `B2B Rate: ₹${Number(sectorForm.b2b_price ?? 25)}`}
                   </div>
                 </div>
 
@@ -2161,15 +2307,15 @@ export default function QrStickersPage() {
                   }}
                 >
                   <div className="field">
-                    <label>Customer Price (₹ / Tag) *</label>
+                    <label>Customer Price (₹ / Tag) <span style={{ fontWeight: 500, color: '#64748B' }}>(Optional)</span></label>
                     <input
                       type="number"
                       min={0}
                       step="1"
+                      placeholder="0 = B2B / Offline only"
                       className="input mono"
                       value={sectorForm.sticker_price}
                       onChange={(e) => setSectorForm({ ...sectorForm, sticker_price: e.target.value })}
-                      required
                     />
                   </div>
                   <div className="field">
@@ -2604,15 +2750,22 @@ export default function QrStickersPage() {
                 setGenerating(true);
                 setError('');
                 try {
+                  const isSameSeries = regenMode !== 'new_batch';
                   const res = await api.regenerateQrBatch(regenTargetBatch.id, {
-                    mode: 'new_batch',
-                    count: Math.min(500, Math.max(1, Number(regenCount) || 1)),
+                    mode: isSameSeries ? 'update_design' : 'new_batch',
+                    count: isSameSeries
+                      ? Number(regenTargetBatch.quantity || 10)
+                      : Math.min(500, Math.max(1, Number(regenCount) || 1)),
                     design_config: regenUseCurrentDesign ? design : regenTargetBatch.design_json,
                   });
                   const created = res.stickers || [];
                   setGeneratedBatch(created);
+                  setReadyDownload(null);
+                  setExportError('');
                   setNotice(
-                    `Regenerated ${created.length} fresh QR tags (${created[0]?.sticker_id || ''} - ${created[created.length - 1]?.sticker_id || ''}) from ${regenTargetBatch.batch_code}.`
+                    isSameSeries
+                      ? `Regenerated same series ${regenTargetBatch.start_serial} → ${regenTargetBatch.end_serial} (${created.length} tags) from ${regenTargetBatch.batch_code}.`
+                      : `Allocated new series (${created[0]?.sticker_id || ''} → ${created[created.length - 1]?.sticker_id || ''}, ${created.length} tags) from ${regenTargetBatch.batch_code}.`
                   );
                   setRegenTargetBatch(null);
                   await loadData();
@@ -2625,18 +2778,82 @@ export default function QrStickersPage() {
               }}
               style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 10 }}
             >
-              <div className="field">
-                <label>Quantity to Regenerate (1 - 500 tags) *</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={500}
-                  className="input mono"
-                  value={regenCount}
-                  onChange={(e) => setRegenCount(Math.min(500, Math.max(1, Number(e.target.value) || 1)))}
-                  required
-                />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <label style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A' }}>Regeneration Mode</label>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: regenMode === 'same_series' ? '1.5px solid #FF2B85' : '1px solid #CBD5E1',
+                    background: regenMode === 'same_series' ? '#FFF0F6' : '#FFFFFF',
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="regenMode"
+                    checked={regenMode === 'same_series'}
+                    onChange={() => setRegenMode('same_series')}
+                    style={{ marginTop: 2 }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 800, color: '#0F172A' }}>
+                      Keep Same Serial Series (<span className="mono">{regenTargetBatch.start_serial} → {regenTargetBatch.end_serial}</span>)
+                    </div>
+                    <div style={{ color: '#475569', fontSize: 11.5, marginTop: 2 }}>
+                      Re-renders these exact {regenTargetBatch.quantity} Tag IDs cleanly for reprint/download without creating a new series.
+                    </div>
+                  </div>
+                </label>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: regenMode === 'new_batch' ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                    background: regenMode === 'new_batch' ? '#EFF6FF' : '#FFFFFF',
+                    cursor: 'pointer',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="regenMode"
+                    checked={regenMode === 'new_batch'}
+                    onChange={() => setRegenMode('new_batch')}
+                    style={{ marginTop: 2 }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 800, color: '#0F172A' }}>
+                      Create Next New Series (New Sequential Tag IDs)
+                    </div>
+                    <div style={{ color: '#475569', fontSize: 11.5, marginTop: 2 }}>
+                      Allocates fresh sequential Tag IDs continuing after your latest serial number.
+                    </div>
+                  </div>
+                </label>
               </div>
+
+              {regenMode === 'new_batch' && (
+                <div className="field">
+                  <label>Quantity to Generate (1 - 500 tags) *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    className="input mono"
+                    value={regenCount}
+                    onChange={(e) => setRegenCount(Math.min(500, Math.max(1, Number(e.target.value) || 1)))}
+                    required
+                  />
+                </div>
+              )}
 
               <div
                 style={{
@@ -2663,7 +2880,7 @@ export default function QrStickersPage() {
                     checked={regenUseCurrentDesign}
                     onChange={(e) => setRegenUseCurrentDesign(e.target.checked)}
                   />
-                  Use current Studio Design ({LAYOUT_TEMPLATES.find((t) => t.id === design.layoutVariant)?.name || 'Current'})
+                  Apply current Studio Design ({LAYOUT_TEMPLATES.find((t) => t.id === design.layoutVariant)?.name || 'Current'})
                 </label>
               </div>
 
@@ -2672,7 +2889,12 @@ export default function QrStickersPage() {
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={generating}>
-                  <RefreshCw size={14} /> {generating ? 'Regenerating...' : `Regenerate ${regenCount} Tags`}
+                  <RefreshCw size={14} />{' '}
+                  {generating
+                    ? 'Regenerating...'
+                    : regenMode === 'same_series'
+                      ? `Regenerate Same ${regenTargetBatch.quantity} Tags`
+                      : `Generate ${regenCount} New Tags`}
                 </button>
               </div>
             </form>

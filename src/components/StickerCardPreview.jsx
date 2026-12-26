@@ -221,6 +221,8 @@ export default function StickerCardPreview({
       : cfg.sectorBadgeText !== undefined && cfg.sectorBadgeText !== ''
         ? cfg.sectorBadgeText
         : sectorCode;
+  const tagValue = String(stickerId || serialNumber || '').trim();
+  const tagLen = tagValue.length;
 
   const renderQrImage = (size) =>
     qrDataUrl ? (
@@ -341,23 +343,29 @@ export default function StickerCardPreview({
               display: 'inline-flex',
               flexDirection: 'column',
               alignItems: 'center',
+              minWidth: compact ? 148 : 186,
+              boxSizing: 'border-box',
             }}
           >
             {renderQrImage(compact ? 128 : 162)}
             {cfg.showTagId !== false && (
               <div
                 style={{
-                  marginTop: 5,
+                  marginTop: 6,
                   paddingTop: 4,
                   borderTop: '1px solid #E2E8F0',
                   width: '100%',
-                  fontSize: compact ? '0.6rem' : '0.68rem',
-                  fontWeight: 800,
+                  fontSize: compact ? (tagLen > 14 ? '0.58rem' : '0.64rem') : (tagLen > 14 ? '0.68rem' : '0.74rem'),
+                  fontWeight: 900,
                   color: cfg.tagIdColor,
-                  fontFamily: 'ui-monospace, monospace',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  letterSpacing: '0',
+                  whiteSpace: tagLen > 16 ? 'normal' : 'nowrap',
+                  textAlign: 'center',
+                  lineHeight: 1.2,
                 }}
               >
-                TAG ID: {stickerId || serialNumber}
+                TAG ID: {tagValue}
               </div>
             )}
           </div>
@@ -486,14 +494,20 @@ export default function StickerCardPreview({
         {cfg.showTagId !== false && (
           <div
             style={{
-              fontSize: compact ? '0.68rem' : '0.76rem',
+              fontSize: compact ? (tagLen > 14 ? '0.62rem' : '0.68rem') : (tagLen > 14 ? '0.72rem' : '0.78rem'),
               fontWeight: 900,
               color: cfg.tagIdColor,
-              fontFamily: 'ui-monospace, monospace',
-              letterSpacing: '0.04em',
+              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+              letterSpacing: '0.01em',
+              background: '#F8FAFC',
+              border: '1px solid #E2E8F0',
+              borderRadius: 8,
+              padding: '3px 10px',
+              whiteSpace: tagLen > 18 ? 'normal' : 'nowrap',
+              textAlign: 'center',
             }}
           >
-            {stickerId || serialNumber}
+            TAG ID: {tagValue}
           </div>
         )}
 
@@ -539,7 +553,7 @@ export default function StickerCardPreview({
         {/* Left Accent Strip */}
         <div
           style={{
-            width: compact ? 126 : 154,
+            width: compact ? 136 : 166,
             background: cfg.headerBgColor,
             color: cfg.headerTextColor,
             padding: compact ? '12px 10px' : '16px 12px',
@@ -590,14 +604,21 @@ export default function StickerCardPreview({
           {cfg.showTagId !== false && (
             <div
               style={{
-                fontSize: compact ? '0.56rem' : '0.62rem',
-                fontWeight: 800,
-                fontFamily: 'ui-monospace, monospace',
-                color: cfg.headerTextColor,
-                letterSpacing: '0.02em',
+                fontSize: compact ? (tagLen > 14 ? '0.52rem' : '0.58rem') : (tagLen > 14 ? '0.6rem' : '0.66rem'),
+                fontWeight: 900,
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                color: cfg.tagIdColor,
+                background: '#FFFFFF',
+                borderRadius: 6,
+                padding: '3px 6px',
+                letterSpacing: '0',
+                whiteSpace: tagLen > 16 ? 'normal' : 'nowrap',
+                width: '100%',
+                boxSizing: 'border-box',
+                textAlign: 'center',
               }}
             >
-              {stickerId || serialNumber}
+              TAG ID: {tagValue}
             </div>
           )}
         </div>
@@ -748,23 +769,28 @@ export default function StickerCardPreview({
             display: 'inline-flex',
             flexDirection: 'column',
             alignItems: 'center',
+            minWidth: compact ? 148 : 182,
+            boxSizing: 'border-box',
           }}
         >
           {renderQrImage(compact ? 124 : 156)}
           {cfg.showTagId !== false && (
             <div
               style={{
-                marginTop: 4,
-                paddingTop: 3,
+                marginTop: 5,
+                paddingTop: 4,
                 borderTop: '1px solid #E2E8F0',
                 width: '100%',
-                fontSize: compact ? '0.58rem' : '0.66rem',
-                fontWeight: 800,
+                fontSize: compact ? (tagLen > 14 ? '0.58rem' : '0.64rem') : (tagLen > 14 ? '0.66rem' : '0.72rem'),
+                fontWeight: 900,
                 color: cfg.tagIdColor,
-                fontFamily: 'ui-monospace, monospace',
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                letterSpacing: '0',
+                whiteSpace: tagLen > 16 ? 'normal' : 'nowrap',
+                textAlign: 'center',
               }}
             >
-              TAG ID: {stickerId || serialNumber}
+              TAG ID: {tagValue}
             </div>
           )}
         </div>
@@ -824,21 +850,21 @@ export default function StickerCardPreview({
             color: cfg.headerTextColor,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, paddingRight: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, paddingRight: 6 }}>
             <span
               style={{
                 fontSize: compact
-                  ? '1.05rem'
-                  : resolvedLocation.length > 22
-                    ? '1.12rem'
-                    : '1.36rem',
+                  ? resolvedLocation.length > 18
+                    ? '0.84rem'
+                    : '0.96rem'
+                  : resolvedLocation.length > 20
+                    ? '1.08rem'
+                    : '1.28rem',
                 fontWeight: 900,
                 letterSpacing: '-0.01em',
                 textTransform: 'uppercase',
                 lineHeight: 1.15,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+                wordBreak: 'break-word',
                 color: cfg.headerTextColor,
               }}
             >
@@ -950,18 +976,18 @@ export default function StickerCardPreview({
             marginBottom: compact ? 10 : 14,
           }}
         >
-          {/* Left: QR Code Box + TAG ID */}
+          {/* Left: QR Code Box + Clear Complete TAG ID */}
           <div
             style={{
               border: `1.5px solid ${cfg.qrBoxBorderColor}`,
               borderRadius: 10,
-              padding: compact ? '5px 6px' : '6px 8px',
+              padding: compact ? '6px 7px' : '7px 9px',
               background: '#FFFFFF',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               flexShrink: 0,
-              width: compact ? 116 : 144,
+              minWidth: compact ? 132 : 162,
               boxSizing: 'border-box',
             }}
           >
@@ -981,21 +1007,26 @@ export default function StickerCardPreview({
               <div
                 style={{
                   borderTop: '1px solid #E2E8F0',
-                  paddingTop: 4,
-                  marginTop: 3,
-                  fontSize: compact ? '0.56rem' : '0.62rem',
-                  fontWeight: 800,
+                  paddingTop: 5,
+                  marginTop: 4,
+                  fontSize: compact
+                    ? tagLen > 13
+                      ? '0.54rem'
+                      : '0.6rem'
+                    : tagLen > 13
+                      ? '0.66rem'
+                      : '0.72rem',
+                  fontWeight: 900,
                   color: cfg.tagIdColor,
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  letterSpacing: '0.01em',
+                  letterSpacing: '-0.01em',
                   width: '100%',
                   textAlign: 'center',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  whiteSpace: tagLen > 16 ? 'normal' : 'nowrap',
+                  lineHeight: 1.2,
                 }}
               >
-                TAG ID: {stickerId || serialNumber}
+                TAG ID: {tagValue}
               </div>
             )}
           </div>

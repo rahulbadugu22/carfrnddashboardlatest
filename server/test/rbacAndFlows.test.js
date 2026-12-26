@@ -130,6 +130,22 @@ test('1. PostgreSQL Health, QR Generation, Multi-Vehicle Registration with OTP, 
   assert.equal(postScan.data.call_only, true);
   assert.equal(postScan.data.customer_name, undefined);
   assert.equal(postScan.data.phone, undefined);
+  assert.ok(Array.isArray(postScan.data.reasons) && postScan.data.reasons.length > 0);
+
+  const pubAlert = await req('/api/public/alerts', {
+    method: 'POST',
+    body: {
+      stickerId: '8801',
+      reasonCode: postScan.data.reasons[0].code,
+      reasonTitle: postScan.data.reasons[0].title,
+      customMessage: 'Near main gate',
+      senderPhone: '9888777666',
+    },
+  });
+  assert.equal(pubAlert.status, 201);
+  assert.equal(pubAlert.data.success, true);
+  assert.equal(pubAlert.data.smsDispatched, true);
+  assert.equal(pubAlert.data.alert.vehicle_no, undefined);
 
   const pubCall = await req('/api/public/qr/8801/call', {
     method: 'POST',
