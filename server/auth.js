@@ -85,7 +85,7 @@ export async function resolveUserPermissions(db, userId, roleId) {
 
 export async function loadUserContext(db, userId) {
   const userRes = await db.query(
-    `SELECT u.id, u.username, u.email, u.full_name, u.phone, u.role_id, u.apartment_id,
+    `SELECT u.id, u.username, u.email, u.full_name, u.phone, u.emergency_stations_json, u.role_id, u.apartment_id,
             u.is_active, u.last_login_at, u.created_at,
             r.key AS role_key, r.name AS role_name, r.scope_type AS role_scope_type,
             a.name AS apartment_name, a.code AS apartment_code
@@ -107,6 +107,7 @@ export async function loadUserContext(db, userId) {
 
   return {
     ...user,
+    emergency_stations: Array.isArray(user.emergency_stations_json) ? user.emergency_stations_json : [],
     is_active: Boolean(user.is_active),
     is_super_admin: user.role_key === 'super_admin' || user.role_scope_type === 'global',
     permissions,

@@ -1,81 +1,59 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Building2,
   Car,
-  CheckCircle2,
   Flame,
-  HeartPulse,
   PhoneCall,
-  ShieldAlert,
+  Shield,
   User,
   X,
 } from 'lucide-react';
-import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { toTelHref } from './SecurityEmergencyStationsPanel';
 
-export default function CustomerInfoDrawer({ record, onClose, onSosCreated }) {
+export default function CustomerInfoDrawer({ record, onClose }) {
   const { user, hasPermission } = useAuth();
-  const [callState, setCallState] = useState(null);
-  const [callingType, setCallingType] = useState('');
-  const [sosNote, setSosNote] = useState('');
-  const [sosSubmitting, setSosSubmitting] = useState('');
-  const [sosResult, setSosResult] = useState(null);
-  const [error, setError] = useState('');
+  const [selectedStaffId, setSelectedStaffId] = useState('');
 
-  useEffect(() => {
-    if (!callState?.call_sid || callState?.mode !== 'live') return;
-    if (['completed', 'failed', 'busy', 'no-answer', 'canceled'].includes(callState.status)) return;
+  const customerTelHref = record ? toTelHref(record.customer_phone) : '';
+  const emergencyTelHref = record ? toTelHref(record.emergency_contact) : '';
 
-    const timer = setInterval(async () => {
-      try {
-        const res = await api.getCallStatus(callState.call_sid);
-        if (res?.status) {
-          setCallState((prev) => (prev ? { ...prev, status: res.status } : prev));
-        }
-      } catch {
-        // ignore transient poll errors
+  const staffOptions = useMemo(() => {
+    if (!record) return [];
+    const list = [];
+    const ownStations = Array.isArray(user?.emergency_stations) ? user.emergency_stations : [];
+    if (ownStations.length > 0 && user) {
+      list.push({
+        id: `user-${user.id}`,
+        label: `${user.full_name} (@${user.username})`,
+        emergency_stations: ownStations,
+      });
+    }
+    if (user?.is_super_admin && Array.isArray(record.security_contacts)) {
+      for (const sc of record.security_contacts) {
+        if (sc.id === user.id) continue;
+        list.push({
+          id: `user-${sc.id}`,
+          label: `${sc.full_name} (@${sc.username})${sc.apartment_name ? ` — ${sc.apartment_name}` : ''}`,
+          emergency_stations: Array.isArray(sc.emergency_stations) ? sc.emergency_stations : [],
+        });
       }
-    }, 4000);
+    }
+    return list;
+  }, [record, user]);
 
-    return () => clearInterval(timer);
-  }, [callState?.call_sid, callState?.mode, callState?.status]);
+  const activeStaff = useMemo(() => {
+    if (!staffOptions.length) return null;
+    if (selectedStaffId) {
+      const found = staffOptions.find((s) => s.id === selectedStaffId);
+      if (found) return found;
+    }
+    return staffOptions[0];
+  }, [staffOptions, selectedStaffId]);
 
   if (!record) return null;
 
-  const handleExotelCall = async (targetType) => {
-    setError('');
-    setCallingType(targetType);
-    setCallState(null);
-    try {
-      const res = await api.initiateExotelCall(record.sticker_id, targetType);
-      setCallState(res.call);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setCallingType('');
-    }
-  };
-
-  const handleTriggerSos = async (alertType) => {
-    setError('');
-    setSosSubmitting(alertType);
-    setSosResult(null);
-    try {
-      const res = await api.createSos({
-        sticker_id: record.sticker_id,
-        alert_type: alertType,
-        notes: sosNote,
-      });
-      setSosResult(res.alert);
-      setSosNote('');
-      if (onSosCreated) onSosCreated(res.alert);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSosSubmitting('');
-    }
-  };
+  const displayedStations = activeStaff?.emergency_stations || [];
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
@@ -113,39 +91,6 @@ export default function CustomerInfoDrawer({ record, onClose, onSosCreated }) {
         </div>
 
         <div className="drawer-body">
-          {error && (
-            <div className="alert alert-error">
-              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {callState && (
-            <div className="alert alert-success">
-              <PhoneCall size={18} style={{ flexShrink: 0, marginTop: 1 }} />
-              <div>
-                <strong>
-                  Calling via Exotel ({callState.status || 'queued'})...
-                </strong>
-                <div style={{ fontSize: 12.5, marginTop: 2 }}>{callState.message}</div>
-                <div className="mono" style={{ fontSize: 11.5, marginTop: 4 }}>
-                  Call ID: {callState.call_sid} • Line: {callState.virtual_number || '09513886363'} • Max: {callState.time_limit_seconds || 90}s • Your Phone: {callState.caller_phone}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {sosResult && (
-            <div className="alert alert-warning">
-              <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 1 }} />
-              <div>
-                <strong>SOS Alert Saved: {sosResult.alert_code}</strong>
-                <div style={{ fontSize: 12.5, marginTop: 2 }}>
-                  <strong>{sosResult.alert_type.toUpperCase()}</strong> alert is now marked <strong>{sosResult.status}</strong> and visible on the dashboards.
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Customer Information */}
           <section className="info-block">
@@ -160,16 +105,15 @@ export default function CustomerInfoDrawer({ record, onClose, onSosCreated }) {
               <span className="info-label">Phone Number</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span className="info-val mono">{record.customer_phone}</span>
-                {hasPermission('calls.initiate') && (
-                  <button
-                    type="button"
+                {hasPermission('calls.initiate') && customerTelHref && (
+                  <a
+                    href={customerTelHref}
                     className="btn btn-success btn-sm"
-                    disabled={callingType === 'customer'}
-                    onClick={() => handleExotelCall('customer')}
+                    style={{ textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}
                   >
                     <PhoneCall size={13} />
-                    {callingType === 'customer' ? 'Calling...' : 'Call'}
-                  </button>
+                    Call
+                  </a>
                 )}
               </div>
             </div>
@@ -177,16 +121,15 @@ export default function CustomerInfoDrawer({ record, onClose, onSosCreated }) {
               <span className="info-label">Emergency Contact</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span className="info-val mono">{record.emergency_contact}</span>
-                {hasPermission('calls.initiate') && (
-                  <button
-                    type="button"
+                {hasPermission('calls.initiate') && emergencyTelHref && (
+                  <a
+                    href={emergencyTelHref}
                     className="btn btn-primary btn-sm"
-                    disabled={callingType === 'emergency_contact'}
-                    onClick={() => handleExotelCall('emergency_contact')}
+                    style={{ textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}
                   >
                     <PhoneCall size={13} />
-                    {callingType === 'emergency_contact' ? 'Calling...' : 'Call'}
-                  </button>
+                    Call
+                  </a>
                 )}
               </div>
             </div>
@@ -202,12 +145,6 @@ export default function CustomerInfoDrawer({ record, onClose, onSosCreated }) {
                 Block {record.block}, Flat {record.flat_number}
               </span>
             </div>
-            {user?.phone && (
-              <div className="info-row">
-                <span className="info-label">Your Security Phone</span>
-                <span className="info-val mono">{user.phone}</span>
-              </div>
-            )}
           </section>
 
           {/* Vehicle Information */}
@@ -233,54 +170,87 @@ export default function CustomerInfoDrawer({ record, onClose, onSosCreated }) {
             </div>
           </section>
 
-          {/* Security Emergency SOS Controls */}
-          {hasPermission('sos.create') && (
-            <section className="info-block" style={{ background: '#FFF7ED', borderColor: '#FED7AA' }}>
-              <h4 className="info-block-title" style={{ color: '#9A3412', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <ShieldAlert size={14} /> Send Emergency SOS Alert
+          {/* Nearby Police & Fire Station Direct Call Contacts */}
+          <section className="info-block" style={{ background: '#FFF7ED', borderColor: '#FED7AA' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+              <h4 className="info-block-title" style={{ color: '#9A3412', display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                <Shield size={14} /> Nearby Police & Fire Stations
               </h4>
-              <div className="field" style={{ marginBottom: 12 }}>
-                <label htmlFor="sos-note">Short Note (Optional)</label>
-                <input
-                  id="sos-note"
-                  className="input"
-                  placeholder="Example: Gate 2 basement ramp..."
-                  value={sosNote}
-                  onChange={(e) => setSosNote(e.target.value)}
-                />
+              {staffOptions.length > 1 && (
+                <select
+                  className="select"
+                  style={{ width: '100%', maxWidth: '100%', padding: '7px 10px', fontSize: 12.5, background: '#fff' }}
+                  value={activeStaff?.id || ''}
+                  onChange={(e) => setSelectedStaffId(e.target.value)}
+                  aria-label="Preview security person contacts"
+                >
+                  {staffOptions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {staffOptions.length === 1 && user?.is_super_admin && !user?.emergency_stations?.length && (
+              <div style={{ fontSize: 11.5, color: '#9A3412', marginBottom: 8 }}>
+                Showing stations assigned to <strong>{activeStaff.label}</strong>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={Boolean(sosSubmitting)}
-                  onClick={() => handleTriggerSos('medical')}
-                >
-                  <HeartPulse size={16} />
-                  {sosSubmitting === 'medical' ? 'Sending...' : 'Medical Emergency SOS'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-warning"
-                  disabled={Boolean(sosSubmitting)}
-                  onClick={() => handleTriggerSos('fire')}
-                >
-                  <Flame size={16} />
-                  {sosSubmitting === 'fire' ? 'Sending...' : 'Fire Emergency SOS'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ background: '#1E293B', boxShadow: 'none' }}
-                  disabled={Boolean(sosSubmitting)}
-                  onClick={() => handleTriggerSos('police')}
-                >
-                  <ShieldAlert size={16} />
-                  {sosSubmitting === 'police' ? 'Sending...' : 'Police Assistance SOS'}
-                </button>
+            )}
+
+            {displayedStations.length === 0 ? (
+              <div style={{ fontSize: 13, color: '#78350F', lineHeight: 1.45 }}>
+                No nearby Police or Fire station numbers have been added for this security account yet.
               </div>
-            </section>
-          )}
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {displayedStations.map((st, idx) => {
+                  const isFire = st.type === 'fire';
+                  const telHref = toTelHref(st.phone);
+                  return (
+                    <div
+                      key={`${st.type}-${idx}`}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        background: '#FFFFFF',
+                        border: `1px solid ${isFire ? '#FDBA74' : '#CBD5E1'}`,
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#0F172A' }}>
+                          {isFire ? <Flame size={14} color="#EA580C" style={{ flexShrink: 0 }} /> : <Shield size={14} color="#1E293B" style={{ flexShrink: 0 }} />}
+                          <span style={{ overflowWrap: 'anywhere' }}>{st.station_name || (isFire ? 'Nearby Fire Station' : 'Nearby Police Station')}</span>
+                        </div>
+                        <div className="mono" style={{ fontSize: 12.5, color: '#475569', marginTop: 2 }}>
+                          {st.phone}
+                        </div>
+                      </div>
+                      {telHref && (
+                        <a
+                          href={telHref}
+                          className={`btn btn-sm ${isFire ? 'btn-warning' : 'btn-primary'}`}
+                          style={{
+                            textDecoration: 'none',
+                            flexShrink: 0,
+                            whiteSpace: 'nowrap',
+                            ...(isFire ? {} : { background: '#1E293B', boxShadow: 'none' }),
+                          }}
+                        >
+                          <PhoneCall size={13} /> Call
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       </aside>
     </div>

@@ -1,7 +1,7 @@
 import express from 'express';
 import { writeAuditLog } from '../auth.js';
-import { triggerExotelCall, getExotelCallStatus } from '../services/exotel.js';
-import { normalizePhone, isValidPhone } from '../utils/helpers.js';
+import { triggerExotelCall, getExotelCallStatus, isExotelConfigured } from '../services/exotel.js';
+import { normalizePhone, isValidPhone, extractCallDurationSeconds } from '../utils/helpers.js';
 import { UNAUTHORIZED_APARTMENT_ERROR } from './security.js';
 
 export function createCallsRouter(db, { requireAuth, requirePermission }) {
@@ -98,21 +98,67 @@ export function createCallsRouter(db, { requireAuth, requirePermission }) {
       if (!req.user.apartment_id) return res.json({ logs: [] });
       params.push(req.user.apartment_id);
       conditions.push(`l.apartment_id = $${params.length}`);
+    } else if (req.query.apartment_id && /^\d+$/.test(String(req.query.apartment_id))) {
+      params.push(Number(req.query.apartment_id));
+      conditions.push(`l.apartment_id = $${params.length}`);
+    }
+
+    const statusFilter = String(req.query.status || '').trim();
+    if (statusFilter) {
+      params.push(statusFilter);
+      conditions.push(`LOWER(l.status) = LOWER($${params.length})`);
+    }
+
+    const fromDate = String(req.query.from_date || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
+      params.push(fromDate);
+      conditions.push(`(l.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $${params.length}::date`);
+    }
+
+    const toDate = String(req.query.to_date || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+      params.push(toDate);
+      conditions.push(`(l.created_at AT TIME ZONE 'Asia/Kolkata')::date <= $${params.length}::date`);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-    const logs = (
+
+    // Optionally refresh recent non-terminal live Exotel calls so status & duration stay accurate
+    if (req.query.sync === 'true' && isExotelConfigured()) {
+      const pendingRes = await db.query(
+        `SELECT l.call_sid
+         FROM call_logs l
+         ${where ? `${where} AND` : 'WHERE'} l.mode = 'live'
+           AND LOWER(l.status) IN ('queued', 'in-progress', 'ringing', 'initiated')
+           AND l.created_at >= NOW() - INTERVAL '48 hours'
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT 5`,
+        params
+      );
+      if (pendingRes.rows.length > 0) {
+        await Promise.allSettled(
+          pendingRes.rows.map((r) => getExotelCallStatus(db, r.call_sid))
+        );
+      }
+    }
+
+    const rawLogs = (
       await db.query(
         `SELECT l.*, a.name AS apartment_name, u.full_name AS caller_user_name
          FROM call_logs l
          LEFT JOIN apartments a ON a.id = l.apartment_id
          LEFT JOIN users u ON u.id = l.caller_user_id
          ${where}
-         ORDER BY l.id DESC
-         LIMIT 100`,
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT 200`,
         params
       )
     ).rows;
+
+    const logs = rawLogs.map((l) => ({
+      ...l,
+      duration_seconds: extractCallDurationSeconds(l.response_json),
+    }));
 
     res.json({ logs });
   });

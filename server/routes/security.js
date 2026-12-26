@@ -1,6 +1,6 @@
 import express from 'express';
 import { writeAuditLog } from '../auth.js';
-import { normalizeVehicleReg } from '../utils/helpers.js';
+import { expandTagAliases, normalizeVehicleReg } from '../utils/helpers.js';
 
 export const UNAUTHORIZED_APARTMENT_ERROR =
   'You are not authorized to access this QR code. This apartment is not assigned to your account.';
@@ -8,7 +8,7 @@ export const UNAUTHORIZED_APARTMENT_ERROR =
 export function createSecurityRouter(db, { requireAuth, requirePermission }) {
   const router = express.Router();
 
-  function formatStickerPopup(row) {
+  function formatStickerPopup(row, securityContacts = []) {
     return {
       qr_sticker_id: row.id,
       sticker_id: row.sticker_id,
@@ -26,6 +26,7 @@ export function createSecurityRouter(db, { requireAuth, requirePermission }) {
       vehicle_make: row.vehicle_make,
       vehicle_model: row.vehicle_model,
       activated_at: row.activated_at,
+      security_contacts: securityContacts,
     };
   }
 
@@ -69,11 +70,37 @@ export function createSecurityRouter(db, { requireAuth, requirePermission }) {
       }
     }
 
-    return res.json({ record: formatStickerPopup(row) });
+    let securityContacts = [];
+    if (req.user.is_super_admin) {
+      const staffRes = await db.query(
+        `SELECT u.id, u.username, u.full_name, u.apartment_id, u.emergency_stations_json,
+                r.key AS role_key, r.name AS role_name, a.name AS apartment_name
+         FROM users u
+         JOIN roles r ON r.id = u.role_id
+         LEFT JOIN apartments a ON a.id = u.apartment_id
+         WHERE u.is_active = TRUE
+           AND jsonb_array_length(COALESCE(u.emergency_stations_json, '[]'::jsonb)) > 0
+         ORDER BY CASE WHEN u.apartment_id = $1 THEN 0 WHEN r.key = 'security' THEN 1 ELSE 2 END, u.id ASC`,
+        [effectiveApartmentId || 0]
+      );
+      securityContacts = staffRes.rows.map((u) => ({
+        id: u.id,
+        username: u.username,
+        full_name: u.full_name,
+        role_key: u.role_key,
+        role_name: u.role_name,
+        apartment_id: u.apartment_id,
+        apartment_name: u.apartment_name,
+        emergency_stations: Array.isArray(u.emergency_stations_json) ? u.emergency_stations_json : [],
+      }));
+    }
+
+    return res.json({ record: formatStickerPopup(row, securityContacts) });
   }
 
   router.get('/scan/:stickerId', requireAuth, requirePermission('security.scan_qr'), async (req, res) => {
     const stickerId = String(req.params.stickerId || '').trim();
+    const aliases = expandTagAliases(stickerId);
     const row = (
       await db.query(
         `SELECT q.*, c.full_name AS customer_name, c.phone AS customer_phone, c.emergency_contact,
@@ -82,9 +109,11 @@ export function createSecurityRouter(db, { requireAuth, requirePermission }) {
          FROM qr_stickers q
          LEFT JOIN customers c ON c.id = q.customer_id
          LEFT JOIN apartments a ON a.id = COALESCE(q.apartment_id, c.apartment_id)
-         WHERE UPPER(q.sticker_id) = UPPER($1)
-            OR UPPER(COALESCE(q.serial_number, '')) = UPPER($1)`,
-        [stickerId]
+         WHERE UPPER(q.sticker_id) = ANY($1)
+            OR UPPER(COALESCE(q.serial_number, '')) = ANY($1)
+         ORDER BY CASE WHEN UPPER(q.sticker_id) = UPPER($2) THEN 0 ELSE 1 END, q.id DESC
+         LIMIT 1`,
+        [aliases, stickerId]
       )
     ).rows[0];
 

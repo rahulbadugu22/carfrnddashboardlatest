@@ -151,7 +151,12 @@ export const api = {
       body: JSON.stringify({ sticker_id, target_type }),
     }),
   getCallStatus: (callSid) => apiRequest(`/api/calls/${encodeURIComponent(callSid)}/status`),
-  getCallLogs: () => apiRequest('/api/calls/logs'),
+  getCallLogs: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+    ).toString();
+    return apiRequest(`/api/calls/logs${qs ? `?${qs}` : ''}`);
+  },
 
   // SOS Alerts
   createSos: (payload) =>
@@ -183,6 +188,11 @@ export const api = {
     apiRequest('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (id, payload) =>
     apiRequest(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  updateUserEmergencyStations: (id, emergency_stations) =>
+    apiRequest(`/api/admin/users/${id}/emergency-stations`, {
+      method: 'PUT',
+      body: JSON.stringify({ emergency_stations }),
+    }),
   adminChangeUserPassword: (id, new_password) =>
     apiRequest(`/api/admin/users/${id}/change-password`, {
       method: 'POST',

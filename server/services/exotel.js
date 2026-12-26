@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { normalizePhone } from '../utils/helpers.js';
+import { normalizePhone, extractCallDurationSeconds } from '../utils/helpers.js';
 
 export function isExotelConfigured() {
   if (process.env.EXOTEL_SANDBOX_MODE === 'true') return false;
@@ -190,6 +190,7 @@ export async function getExotelCallStatus(db, callSid) {
 
   const response = await fetch(endpoint, {
     headers: { Authorization: `Basic ${authHeader}` },
+    signal: AbortSignal.timeout(4000),
   });
 
   const text = await response.text();
@@ -218,7 +219,7 @@ export async function getExotelCallStatus(db, callSid) {
     call_sid: sidParam,
     mode: 'live',
     status: liveStatus,
-    duration: callObj.Duration ?? null,
+    duration: extractCallDurationSeconds(parsed),
     virtual_number: process.env.EXOTEL_CALLER_ID || '09513886363',
   };
 }

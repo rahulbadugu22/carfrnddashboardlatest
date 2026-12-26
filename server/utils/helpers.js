@@ -32,6 +32,72 @@ export function expandTagAliases(rawTag) {
   return Array.from(out);
 }
 
+export function sanitizeEmergencyStations(input) {
+  if (!Array.isArray(input)) return [];
+  const out = [];
+  for (const rawItem of input) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const rawType = String(rawItem.type || 'police').trim().toLowerCase();
+    const type = rawType === 'fire' ? 'fire' : 'police';
+    const stationName = String(rawItem.station_name ?? rawItem.label ?? '').trim().slice(0, 120);
+    const rawPhone = String(rawItem.phone || '').trim();
+    const digits = rawPhone.replace(/\D/g, '');
+    if (!stationName && !rawPhone) continue;
+    if (!digits || digits.length < 3 || digits.length > 15) {
+      throw new Error(
+        `Please enter a valid phone number (3 to 15 digits) for ${type === 'fire' ? 'Fire' : 'Police'} station${stationName ? ` "${stationName}"` : ''}.`
+      );
+    }
+    const cleanPhone = rawPhone.startsWith('+') ? `+${digits}` : digits;
+    out.push({
+      type,
+      station_name: stationName,
+      phone: cleanPhone,
+    });
+  }
+  return out;
+}
+
+export function extractCallDurationSeconds(responseJson) {
+  if (!responseJson || typeof responseJson !== 'object') return null;
+  const callObj = responseJson.Call && typeof responseJson.Call === 'object' ? responseJson.Call : responseJson;
+  const numericCandidates = [
+    callObj.ConversationDuration,
+    callObj.Duration,
+    callObj.duration_seconds,
+    callObj.duration,
+    responseJson.ConversationDuration,
+    responseJson.Duration,
+    responseJson.duration_seconds,
+    responseJson.duration,
+  ];
+  for (const val of numericCandidates) {
+    if (val !== null && val !== undefined && val !== '') {
+      const n = Number(val);
+      if (Number.isFinite(n) && n >= 0) return Math.round(n);
+    }
+  }
+
+  const startRaw = String(callObj.StartTime || '').trim();
+  const endRaw = String(callObj.EndTime || '').trim();
+  if (startRaw && endRaw && !startRaw.startsWith('1970-') && !endRaw.startsWith('1970-')) {
+    const parseExotelTs = (str) => {
+      const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)
+        ? `${str.replace(' ', 'T')}+05:30`
+        : str;
+      const ms = Date.parse(iso);
+      return Number.isNaN(ms) ? null : ms;
+    };
+    const startMs = parseExotelTs(startRaw);
+    const endMs = parseExotelTs(endRaw);
+    if (startMs !== null && endMs !== null && endMs >= startMs) {
+      const diffSec = Math.round((endMs - startMs) / 1000);
+      if (diffSec < 86400) return diffSec;
+    }
+  }
+  return null;
+}
+
 export function isValidTextOnly(value) {
   const s = String(value || '').trim();
   if (!s) return false;

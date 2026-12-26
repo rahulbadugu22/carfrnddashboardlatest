@@ -14,6 +14,7 @@ import {
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import CustomerInfoDrawer from '../components/CustomerInfoDrawer';
+import SecurityEmergencyStationsPanel from '../components/SecurityEmergencyStationsPanel';
 
 export default function SecurityPortalPage() {
   const { user, hasPermission } = useAuth();
@@ -230,10 +231,11 @@ export default function SecurityPortalPage() {
                   e.preventDefault();
                   handleScanLookup(stickerInput);
                 }}
-                style={{ display: 'flex', gap: 10 }}
+                style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}
               >
                 <input
                   className="input mono"
+                  style={{ flex: '1 1 200px', minWidth: 0 }}
                   placeholder="Enter Tag ID (e.g. CF-APT-000001)"
                   value={stickerInput}
                   onChange={(e) => setStickerInput(e.target.value.toUpperCase())}
@@ -265,10 +267,11 @@ export default function SecurityPortalPage() {
                   e.preventDefault();
                   handleVehicleSearch(vehicleInput);
                 }}
-                style={{ display: 'flex', gap: 10 }}
+                style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}
               >
                 <input
                   className="input mono"
+                  style={{ flex: '1 1 200px', minWidth: 0 }}
                   placeholder="Vehicle Number (e.g. MH01AB1234)"
                   value={vehicleInput}
                   onChange={(e) => setVehicleInput(e.target.value.toUpperCase())}
@@ -378,10 +381,16 @@ export default function SecurityPortalPage() {
         </div>
       )}
 
+      {/* Admin Dynamic Configuration for Security Officer Nearby Stations */}
+      {hasPermission('users.manage') && (
+        <div style={{ marginTop: 18 }}>
+          <SecurityEmergencyStationsPanel />
+        </div>
+      )}
+
       <CustomerInfoDrawer
         record={selectedRecord}
         onClose={() => setSelectedRecord(null)}
-        onSosCreated={() => loadSosAlerts()}
       />
     </div>
   );

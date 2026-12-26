@@ -1,7 +1,7 @@
 import express from 'express';
 import { hashPassword, loadUserContext, writeAuditLog } from '../auth.js';
 import { withTransaction } from '../db.js';
-import { isValidPhone, normalizePhone } from '../utils/helpers.js';
+import { isValidPhone, normalizePhone, sanitizeEmergencyStations } from '../utils/helpers.js';
 
 export function createAdminRouter(db, { requireAuth, requirePermission, requireAnyPermission }) {
   const router = express.Router();
@@ -159,6 +159,7 @@ export function createAdminRouter(db, { requireAuth, requirePermission, requireA
       apartment_id = null,
       is_active = true,
       overrides = [],
+      emergency_stations = [],
     } = req.body || {};
 
     if (!username || !full_name || !password || String(password).length < 6) {
@@ -190,16 +191,24 @@ export function createAdminRouter(db, { requireAuth, requirePermission, requireA
     const cleanUsername = String(username).trim().toLowerCase();
     const cleanEmail = email ? String(email).trim().toLowerCase() : null;
 
+    let cleanStations = [];
+    try {
+      cleanStations = sanitizeEmergencyStations(emergency_stations);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
     try {
       const newUserId = await withTransaction(db, async (client) => {
         const userRes = await client.query(
-          `INSERT INTO users (username, email, full_name, phone, password_hash, role_id, apartment_id, is_active)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+          `INSERT INTO users (username, email, full_name, phone, emergency_stations_json, password_hash, role_id, apartment_id, is_active)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9) RETURNING id`,
           [
             cleanUsername,
             cleanEmail,
             String(full_name).trim(),
             cleanPhone,
+            JSON.stringify(cleanStations),
             hashPassword(String(password)),
             role.id,
             role.scope_type === 'global' ? null : Number(apartment_id),
@@ -247,7 +256,7 @@ export function createAdminRouter(db, { requireAuth, requirePermission, requireA
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    const { full_name, email, phone, role_id, apartment_id, is_active, overrides } = req.body || {};
+    const { full_name, email, phone, role_id, apartment_id, is_active, overrides, emergency_stations } = req.body || {};
 
     let nextRoleId = existing.role_id;
     if (role_id !== undefined) {
@@ -276,12 +285,21 @@ export function createAdminRouter(db, { requireAuth, requirePermission, requireA
       return res.status(400).json({ error: 'Please provide a valid phone number.' });
     }
 
+    let nextStations = Array.isArray(existing.emergency_stations_json) ? existing.emergency_stations_json : [];
+    if (emergency_stations !== undefined) {
+      try {
+        nextStations = sanitizeEmergencyStations(emergency_stations);
+      } catch (err) {
+        return res.status(400).json({ error: err.message });
+      }
+    }
+
     try {
       await withTransaction(db, async (client) => {
         await client.query(
           `UPDATE users
-           SET full_name = $1, email = $2, phone = $3, role_id = $4, apartment_id = $5, is_active = $6, updated_at = NOW()
-           WHERE id = $7`,
+           SET full_name = $1, email = $2, phone = $3, role_id = $4, apartment_id = $5, is_active = $6, emergency_stations_json = $7::jsonb, updated_at = NOW()
+           WHERE id = $8`,
           [
             full_name !== undefined ? String(full_name).trim() : existing.full_name,
             email !== undefined ? (email ? String(email).trim().toLowerCase() : null) : existing.email,
@@ -289,6 +307,7 @@ export function createAdminRouter(db, { requireAuth, requirePermission, requireA
             nextRoleId,
             nextApartmentId,
             is_active !== undefined ? Boolean(is_active) : existing.is_active,
+            JSON.stringify(nextStations),
             id,
           ]
         );
@@ -338,6 +357,33 @@ export function createAdminRouter(db, { requireAuth, requirePermission, requireA
     }
 
     res.json({ user: await loadUserContext(db, id) });
+  });
+
+  router.put('/users/:id/emergency-stations', requireAuth, requirePermission('users.manage'), async (req, res) => {
+    const id = Number(req.params.id);
+    const existing = (await db.query('SELECT id, username FROM users WHERE id = $1', [id])).rows[0];
+    if (!existing) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    let stations = [];
+    try {
+      stations = sanitizeEmergencyStations(req.body?.emergency_stations);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
+    await db.query(
+      `UPDATE users SET emergency_stations_json = $1::jsonb, updated_at = NOW() WHERE id = $2`,
+      [JSON.stringify(stations), id]
+    );
+
+    await writeAuditLog(db, req.user, 'SECURITY_EMERGENCY_STATIONS_UPDATED', 'user', id, {
+      target_username: existing.username,
+      station_count: stations.length,
+    });
+
+    res.json({ ok: true, user: await loadUserContext(db, id) });
   });
 
   router.post('/users/:id/change-password', requireAuth, requirePermission('users.change_password'), async (req, res) => {

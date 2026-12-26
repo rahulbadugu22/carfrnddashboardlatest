@@ -266,6 +266,21 @@ test('3. Security Exotel Calls, SOS Alert Creation, Status Flow & Role-Scoped Vi
     body: { username: 'x', full_name: 'x', password: 'Password@1', role_key: 'security', apartment_id: 1 },
   });
   assert.equal(forbiddenUserCreate.status, 403);
+
+  // Verify Call Logs sorting (latest first), duration_seconds presence, and apartment/status/date filters
+  const allLogsRes = await req('/api/calls/logs', { token: admin.token });
+  assert.equal(allLogsRes.status, 200);
+  assert.ok(allLogsRes.data.logs.length >= 2);
+  assert.ok(allLogsRes.data.logs[0].id >= allLogsRes.data.logs[1].id);
+  assert.ok('duration_seconds' in allLogsRes.data.logs[0]);
+
+  const apt1Logs = await req('/api/calls/logs?apartment_id=1&status=initiated', { token: admin.token });
+  assert.equal(apt1Logs.status, 200);
+  assert.ok(apt1Logs.data.logs.every((l) => l.apartment_id === 1 && String(l.status).toLowerCase() === 'initiated'));
+
+  const futureDateLogs = await req('/api/calls/logs?from_date=2099-01-01&to_date=2099-01-02', { token: admin.token });
+  assert.equal(futureDateLogs.status, 200);
+  assert.equal(futureDateLogs.data.logs.length, 0);
 });
 
 test('4. Super Admin Full User Access Control: Dashboards, Removing Permissions, Password Change & Reassign', async () => {
@@ -586,4 +601,57 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   });
   assert.equal(reVer.status, 200);
   assert.equal(reVer.data.isNewUser, true);
+});
+
+test('6. Security Person Dynamic Nearby Police & Fire Station Numbers', async () => {
+  const admin = await login('superadmin', 'Admin@123');
+  const usersRes = await req('/api/admin/users', { token: admin.token });
+  assert.equal(usersRes.status, 200);
+  const secUser = usersRes.data.users.find((u) => u.username === 'sec_prestige');
+  assert.ok(secUser, 'Expected seeded sec_prestige account');
+
+  const invalidRes = await req(`/api/admin/users/${secUser.id}/emergency-stations`, {
+    method: 'PUT',
+    token: admin.token,
+    body: {
+      emergency_stations: [{ type: 'police', station_name: 'HSR Station', phone: '12' }],
+    },
+  });
+  assert.equal(invalidRes.status, 400);
+
+  const saveRes = await req(`/api/admin/users/${secUser.id}/emergency-stations`, {
+    method: 'PUT',
+    token: admin.token,
+    body: {
+      emergency_stations: [
+        { type: 'police', station_name: 'HSR Layout Police Station', phone: '080-22943456' },
+        { type: 'fire', station_name: 'Koramangala Fire Station', phone: '101' },
+      ],
+    },
+  });
+  assert.equal(saveRes.status, 200);
+  assert.equal(saveRes.data.user.emergency_stations.length, 2);
+  assert.deepEqual(saveRes.data.user.emergency_stations[0], {
+    type: 'police',
+    station_name: 'HSR Layout Police Station',
+    phone: '08022943456',
+  });
+  assert.deepEqual(saveRes.data.user.emergency_stations[1], {
+    type: 'fire',
+    station_name: 'Koramangala Fire Station',
+    phone: '101',
+  });
+
+  // Verify the Security Officer receives their configured stations on /api/auth/me
+  const secSession = await login('sec_prestige', 'Security@123');
+  const meRes = await req('/api/auth/me', { token: secSession.token });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.data.user.emergency_stations.length, 2);
+  assert.equal(meRes.data.user.emergency_stations[0].phone, '08022943456');
+
+  // Verify Super Admin scan returns security_contacts containing sec_prestige's stations
+  const scanRes = await req('/api/security/scan/1244', { token: admin.token });
+  assert.equal(scanRes.status, 200);
+  assert.ok(Array.isArray(scanRes.data.record.security_contacts));
+  assert.ok(scanRes.data.record.security_contacts.some((c) => c.username === 'sec_prestige'));
 });

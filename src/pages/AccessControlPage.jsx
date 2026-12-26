@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
+import SecurityEmergencyStationsPanel from '../components/SecurityEmergencyStationsPanel';
 
 export default function AccessControlPage() {
   const { user: currentUser, hasPermission, refreshUser } = useAuth();
@@ -298,6 +299,15 @@ export default function AccessControlPage() {
         >
           Team Accounts ({users.length})
         </button>
+        {canManageUsers && (
+          <button
+            type="button"
+            className={`tab-btn ${activeTab === 'stations' ? 'active' : ''}`}
+            onClick={() => setActiveTab('stations')}
+          >
+            Police & Fire Stations
+          </button>
+        )}
         {canManageRoles && (
           <button
             type="button"
@@ -410,6 +420,13 @@ export default function AccessControlPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {activeTab === 'stations' && canManageUsers && (
+        <SecurityEmergencyStationsPanel
+          users={users}
+          onUsersUpdated={() => loadAll()}
+        />
       )}
 
       {activeTab === 'roles' && canManageRoles && (
@@ -571,7 +588,7 @@ export default function AccessControlPage() {
                 />
               </div>
               <div className="field">
-                <label>Mobile Number (For Exotel Calling)</label>
+                <label>Mobile Number</label>
                 <input
                   className="input mono"
                   value={createForm.phone}

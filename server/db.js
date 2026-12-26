@@ -207,6 +207,10 @@ export async function initDatabase(options = {}) {
           AND EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'customer_orders' AND column_name = 'account_phone'
+          )
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'emergency_stations_json'
           ) AS is_ready
       `);
       if (ready.rows[0]?.is_ready) {
@@ -258,6 +262,7 @@ export async function initDatabase(options = {}) {
       email TEXT UNIQUE,
       full_name TEXT NOT NULL,
       phone TEXT NOT NULL DEFAULT '',
+      emergency_stations_json JSONB NOT NULL DEFAULT '[]'::jsonb,
       password_hash TEXT NOT NULL,
       role_id INTEGER NOT NULL REFERENCES roles(id),
       apartment_id INTEGER REFERENCES apartments(id) ON DELETE SET NULL,
@@ -830,6 +835,7 @@ export async function initDatabase(options = {}) {
     ALTER TABLE qr_batches ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'studio';
     ALTER TABLE qr_batches ADD COLUMN IF NOT EXISTS parent_batch_id INTEGER REFERENCES qr_batches(id) ON DELETE SET NULL;
 
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS emergency_stations_json JSONB NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE qr_stickers ADD COLUMN IF NOT EXISTS batch_id INTEGER REFERENCES qr_batches(id) ON DELETE SET NULL;
     CREATE INDEX IF NOT EXISTS idx_qr_batch_id ON qr_stickers(batch_id);
 
