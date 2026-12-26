@@ -2381,7 +2381,7 @@ export default function OrdersTab({ initialTab = 'orders' }) {
                                 color: '#1E293B',
                                 letterSpacing: '0.04em'
                               }}>
-                                {ord.vehicleNo || 'N/A'}
+                                {ord.vehicleNo || 'Pending Activation'}
                               </span>
                               <div style={{ fontWeight: 800, color: '#0F172A', marginTop: 4 }}>
                                 ₹{ord.totalPrice || 490}

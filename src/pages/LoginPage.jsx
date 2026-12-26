@@ -69,7 +69,7 @@ export default function LoginPage() {
               CarFrnd Command Portal
             </h1>
             <p style={{ margin: 0, color: 'rgba(255,255,255,0.85)', fontSize: 14.5, lineHeight: 1.65 }}>
-              Centralized management for Sector QR generation, Razorpay website orders, customer privacy calling, and emergency SOS monitoring.
+              Centralized management for Sector QR generation, Razorpay website orders, customer privacy calling, and gate security operations.
             </p>
           </div>
 

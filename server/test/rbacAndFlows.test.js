@@ -410,7 +410,7 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   const cust1Token = reg1.data.token;
   assert.ok(cust1Token);
 
-  // 3) Signed-in Customer 1 creates & verifies Razorpay order
+  // 3) Signed-in Customer 1 creates & verifies Razorpay order (without needing vehicleNo upfront)
   const created = await req('/api/payments/create-order', {
     method: 'POST',
     token: cust1Token,
@@ -418,7 +418,6 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
       name: 'Rahul Test',
       phone: '9876501234',
       email: 'rahul@test.com',
-      vehicleNo: 'MH01PO0987',
       address: '201 3rd cross benguluru 560001',
       quantity: 2,
     },
@@ -442,7 +441,6 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
       name: 'Rahul Test',
       phone: '9876501234',
       email: 'rahul@test.com',
-      vehicleNo: 'MH01PO0987',
       address: '201 3rd cross benguluru 560001',
       quantity: 2,
     },
@@ -654,4 +652,115 @@ test('6. Security Person Dynamic Nearby Police & Fire Station Numbers', async ()
   assert.equal(scanRes.status, 200);
   assert.ok(Array.isArray(scanRes.data.record.security_contacts));
   assert.ok(scanRes.data.record.security_contacts.some((c) => c.username === 'sec_prestige'));
+});
+
+test('7. Per-Sticker Masked Calling & Emergency Alert Toggles Work Independently', async () => {
+  const admin = await login('superadmin', 'Admin@123');
+  const gen1 = await req('/api/qr/generate', { method: 'POST', token: admin.token, body: { sticker_id: 'CF-APT-900001' } });
+  const gen2 = await req('/api/qr/generate', { method: 'POST', token: admin.token, body: { sticker_id: 'CF-APT-900002' } });
+  assert.equal(gen1.status, 201);
+  assert.equal(gen2.status, 201);
+
+  const otpRes = await req('/api/customer/auth/send-otp', { method: 'POST', body: { phone: '9888001122' } });
+  assert.equal(otpRes.status, 200);
+  const verRes = await req('/api/customer/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: '9888001122', otp: otpRes.data.demo_otp },
+  });
+  assert.equal(verRes.status, 200);
+  const regRes = await req('/api/customer/auth/register-profile', {
+    method: 'POST',
+    body: { phone: '9888001122', name: 'Two Car Owner', city: 'Bengaluru' },
+  });
+  assert.equal(regRes.status, 200);
+  const custToken = regRes.data.token;
+
+  const act1 = await req('/api/customer/qr/activate', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      tagId: 'CF-APT-900001',
+      ownerPhone: '9888001122',
+      ownerName: 'Two Car Owner',
+      vehicleNo: 'KA01AA1111',
+      vehicleMake: 'Hyundai',
+      apartmentId: 1,
+    },
+  });
+  const act2 = await req('/api/customer/qr/activate', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      tagId: 'CF-APT-900002',
+      ownerPhone: '9888001122',
+      ownerName: 'Two Car Owner',
+      vehicleNo: 'KA01BB2222',
+      vehicleMake: 'Honda',
+      apartmentId: 1,
+    },
+  });
+  assert.equal(act1.status, 200);
+  assert.equal(act2.status, 200);
+
+  // Turn off Call Forwarding ONLY on CF-APT-900001
+  const pref1 = await req('/api/customer/tags/CF-APT-900001/preferences', {
+    method: 'PATCH',
+    token: custToken,
+    body: { call_forwarding_enabled: false, towing_alerts_enabled: true },
+  });
+  assert.equal(pref1.status, 200);
+  assert.equal(pref1.data.call_forwarding_enabled, false);
+  assert.equal(pref1.data.towing_alerts_enabled, true);
+
+  // Turn off Towing Alerts ONLY on CF-APT-900002
+  const pref2 = await req('/api/customer/tags/CF-APT-900002/preferences', {
+    method: 'PATCH',
+    token: custToken,
+    body: { call_forwarding_enabled: true, towing_alerts_enabled: false },
+  });
+  assert.equal(pref2.status, 200);
+  assert.equal(pref2.data.call_forwarding_enabled, true);
+  assert.equal(pref2.data.towing_alerts_enabled, false);
+
+  // Customer /auth/me reflects distinct flags on each vehicle tag
+  const me = await req('/api/customer/auth/me', { token: custToken });
+  const t1 = me.data.customer.vehicles.find((v) => v.tag_id === 'CF-APT-900001');
+  const t2 = me.data.customer.vehicles.find((v) => v.tag_id === 'CF-APT-900002');
+  assert.equal(t1.call_forwarding_enabled, false);
+  assert.equal(t1.towing_alerts_enabled, true);
+  assert.equal(t2.call_forwarding_enabled, true);
+  assert.equal(t2.towing_alerts_enabled, false);
+
+  // Public scan & actions enforce each sticker independently
+  const scan1 = await req('/api/public/qr/CF-APT-900001');
+  assert.equal(scan1.data.call_forwarding_enabled, false);
+  assert.equal(scan1.data.towing_alerts_enabled, true);
+
+  const scan2 = await req('/api/public/qr/CF-APT-900002');
+  assert.equal(scan2.data.call_forwarding_enabled, true);
+  assert.equal(scan2.data.towing_alerts_enabled, false);
+
+  const callBlocked1 = await req('/api/public/qr/CF-APT-900001/call', {
+    method: 'POST',
+    body: { caller_phone: '9911223344' },
+  });
+  assert.equal(callBlocked1.status, 403);
+
+  const callOk2 = await req('/api/public/qr/CF-APT-900002/call', {
+    method: 'POST',
+    body: { caller_phone: '9911223344' },
+  });
+  assert.equal(callOk2.status, 200);
+
+  const alertBlocked2 = await req('/api/public/alerts', {
+    method: 'POST',
+    body: { stickerId: 'CF-APT-900002', reasonCode: 'NO_PARKING' },
+  });
+  assert.equal(alertBlocked2.status, 403);
+
+  const alertOk1 = await req('/api/public/alerts', {
+    method: 'POST',
+    body: { stickerId: 'CF-APT-900001', reasonCode: 'NO_PARKING' },
+  });
+  assert.equal(alertOk1.status, 201);
 });

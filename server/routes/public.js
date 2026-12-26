@@ -72,6 +72,8 @@ export function createPublicRouter(db) {
     const stickerRes = await db.query(
       `SELECT q.id, q.sticker_id, q.serial_number, q.status, q.sector_id, q.sector_name, q.sector_code,
               q.location_name, q.apartment_id,
+              COALESCE(q.call_forwarding_enabled, TRUE) AS call_forwarding_enabled,
+              COALESCE(q.towing_alerts_enabled, TRUE) AS towing_alerts_enabled,
               s.accent_color AS sector_accent_color, s.fields_json AS sector_fields_json,
               COALESCE(a.id, a_name.id) AS resolved_apartment_id,
               COALESCE(a.name, a_name.name, q.location_name, '') AS resolved_apartment_name,
@@ -145,6 +147,8 @@ export function createPublicRouter(db) {
       accessible: true,
       requires_registration: false,
       call_only: true,
+      call_forwarding_enabled: sticker.call_forwarding_enabled !== false,
+      towing_alerts_enabled: sticker.towing_alerts_enabled !== false,
       reasons: reasonsRes.rows,
     });
   });
@@ -370,7 +374,9 @@ export function createPublicRouter(db) {
     }
 
     const stickerRes = await db.query(
-      `SELECT q.id, q.sticker_id, q.status, q.apartment_id, q.vehicle_reg_number, c.phone AS customer_phone, c.apartment_id AS customer_apartment_id
+      `SELECT q.id, q.sticker_id, q.status, q.apartment_id, q.vehicle_reg_number,
+              COALESCE(q.call_forwarding_enabled, TRUE) AS call_forwarding_enabled,
+              c.phone AS customer_phone, c.apartment_id AS customer_apartment_id
        FROM qr_stickers q
        LEFT JOIN customers c ON c.id = q.customer_id
        WHERE UPPER(q.sticker_id) = ANY($1::text[])
@@ -388,6 +394,12 @@ export function createPublicRouter(db) {
     }
     if (sticker.status !== 'active' || !sticker.customer_phone) {
       return res.status(400).json({ error: 'This QR sticker is not registered yet.' });
+    }
+    if (sticker.call_forwarding_enabled === false) {
+      return res.status(403).json({
+        error: 'Anonymous masked call forwarding is currently disabled by the owner for this CarFrnd Tag.',
+        code: 'CALL_FORWARDING_DISABLED_BY_OWNER',
+      });
     }
 
     try {

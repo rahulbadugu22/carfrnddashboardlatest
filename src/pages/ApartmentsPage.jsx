@@ -101,7 +101,7 @@ export default function ApartmentsPage() {
               ))}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, background: '#F8FAFC', padding: 12, borderRadius: 12, border: '1px solid #E2E8F0' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, background: '#F8FAFC', padding: 12, borderRadius: 12, border: '1px solid #E2E8F0' }}>
               <div>
                 <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700 }}>ACTIVE QRs</div>
                 <div style={{ fontSize: 18, fontWeight: 800 }}>{apt.active_qrs ?? 0}</div>
@@ -113,12 +113,6 @@ export default function ApartmentsPage() {
               <div>
                 <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700 }}>GUARDS</div>
                 <div style={{ fontSize: 18, fontWeight: 800 }}>{apt.security_count ?? 0}</div>
-              </div>
-              <div>
-                <div style={{ fontSize: 11, color: '#64748B', fontWeight: 700 }}>OPEN SOS</div>
-                <div style={{ fontSize: 18, fontWeight: 800, color: apt.open_sos > 0 ? '#DC2626' : '#0F172A' }}>
-                  {apt.open_sos ?? 0}
-                </div>
               </div>
             </div>
 

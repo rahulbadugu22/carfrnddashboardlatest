@@ -8,7 +8,6 @@ import SecurityPortalPage from './pages/SecurityPortalPage';
 import ApartmentsPage from './pages/ApartmentsPage';
 import QrStickersPage from './pages/QrStickersPage';
 import CustomersPage from './pages/CustomersPage';
-import SosAlertsPage from './pages/SosAlertsPage';
 import CallLogsPage from './pages/CallLogsPage';
 import AccessControlPage from './pages/AccessControlPage';
 
@@ -126,16 +125,9 @@ function AppRoutes() {
         <Route path="/vehicles" element={<Navigate to="/customers" replace />} />
         <Route path="/partner-insights" element={<Navigate to="/customers" replace />} />
 
-        <Route
-          path="/sos-alerts"
-          element={
-            <GuardedRoute anyOf={['sos.view']}>
-              <SosAlertsPage />
-            </GuardedRoute>
-          }
-        />
-        <Route path="/alerts" element={<Navigate to="/sos-alerts" replace />} />
-        <Route path="/emergency-alerts" element={<Navigate to="/sos-alerts" replace />} />
+        <Route path="/sos-alerts" element={<Navigate to="/" replace />} />
+        <Route path="/alerts" element={<Navigate to="/" replace />} />
+        <Route path="/emergency-alerts" element={<Navigate to="/" replace />} />
 
         <Route
           path="/call-logs"

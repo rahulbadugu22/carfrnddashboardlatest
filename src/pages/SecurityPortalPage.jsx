@@ -9,7 +9,6 @@ import {
   Phone,
   QrCode,
   Search,
-  ShieldAlert,
 } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -23,22 +22,10 @@ export default function SecurityPortalPage() {
   const [lookupError, setLookupError] = useState('');
   const [loading, setLoading] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState(null);
-  const [sosAlerts, setSosAlerts] = useState([]);
   const [cameraActive, setCameraActive] = useState(false);
   const scannerRef = useRef(null);
 
-  const loadSosAlerts = async () => {
-    if (!hasPermission('sos.view')) return;
-    try {
-      const res = await api.getSosAlerts();
-      setSosAlerts(res.alerts || []);
-    } catch {
-      // ignore
-    }
-  };
-
   useEffect(() => {
-    loadSosAlerts();
     return () => {
       if (scannerRef.current) {
         scannerRef.current.stop().catch(() => {});
@@ -134,15 +121,6 @@ export default function SecurityPortalPage() {
         );
       }
     }, 50);
-  };
-
-  const handleSosStatusChange = async (alertId, nextStatus) => {
-    try {
-      await api.updateSosStatus(alertId, nextStatus);
-      loadSosAlerts();
-    } catch (err) {
-      setLookupError(err.message);
-    }
   };
 
   return (
@@ -287,99 +265,6 @@ export default function SecurityPortalPage() {
           )}
         </div>
       </div>
-
-      {/* Apartment Relevant SOS Alerts */}
-      {hasPermission('sos.view') && (
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <ShieldAlert size={18} color="#EF4444" />
-              {user?.is_super_admin ? 'All Emergency SOS Alerts' : `Emergency Alerts — ${user?.apartment_name}`}
-            </h3>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={loadSosAlerts}>
-              Refresh
-            </button>
-          </div>
-          {sosAlerts.length === 0 ? (
-            <div style={{ color: '#64748B', fontSize: 14 }}>No emergency alerts for your apartment.</div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Alert ID</th>
-                    <th>Type</th>
-                    <th>Owner & Flat</th>
-                    <th>Vehicle</th>
-                    <th>Status</th>
-                    <th>Update Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sosAlerts.map((alert) => (
-                    <tr key={alert.id}>
-                      <td>
-                        <div className="mono" style={{ fontWeight: 700 }}>{alert.alert_code}</div>
-                        <div style={{ fontSize: 12, color: '#64748B' }}>Sent by {alert.triggered_by_name}</div>
-                      </td>
-                      <td style={{ textTransform: 'capitalize', fontWeight: 700 }}>{alert.alert_type}</td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{alert.customer_name}</div>
-                        <div style={{ fontSize: 12, color: '#64748B' }}>
-                          {alert.apartment_name} • Block {alert.block}-{alert.flat_number}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="plate-pill">{alert.vehicle_reg_number}</span>
-                        <div style={{ fontSize: 12, color: '#64748B', marginTop: 3 }}>
-                          Sticker #{alert.sticker_id}
-                        </div>
-                      </td>
-                      <td>
-                        <span
-                          className={`badge ${
-                            alert.status === 'New'
-                              ? 'badge-danger'
-                              : alert.status === 'Acknowledged'
-                              ? 'badge-warning'
-                              : 'badge-success'
-                          }`}
-                        >
-                          {alert.status}
-                        </span>
-                      </td>
-                      <td>
-                        {hasPermission('sos.manage_status') && (
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            {alert.status === 'New' && (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => handleSosStatusChange(alert.id, 'Acknowledged')}
-                              >
-                                Acknowledge
-                              </button>
-                            )}
-                            {alert.status !== 'Resolved' && (
-                              <button
-                                type="button"
-                                className="btn btn-success btn-sm"
-                                onClick={() => handleSosStatusChange(alert.id, 'Resolved')}
-                              >
-                                Mark Resolved
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Admin Dynamic Configuration for Security Officer Nearby Stations */}
       {hasPermission('users.manage') && (

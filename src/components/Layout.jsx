@@ -18,7 +18,6 @@ import {
   QrCode,
   ScanLine,
   Settings,
-  ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   Store,
@@ -58,9 +57,6 @@ export default function Layout({ children }) {
           : []),
         ...(hasPermission('customers.view')
           ? [{ to: '/customers', label: 'Customers & Vehicles', icon: Car }]
-          : []),
-        ...(hasPermission('sos.view')
-          ? [{ to: '/sos-alerts', label: 'Emergency SOS', icon: ShieldAlert }]
           : []),
         ...(hasPermission('calls.view_logs')
           ? [{ to: '/call-logs', label: 'Call History', icon: PhoneCall }]

@@ -194,8 +194,8 @@ export function createCommerceRouter(db) {
     if (buyerEmail && !isValidEmail(buyerEmail)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
-    if (!buyerVehicle || !isValidVehicleReg(buyerVehicle)) {
-      return res.status(400).json({ error: 'Valid Vehicle Number is required (e.g. MH01AB1234 or 22BH1234AA).' });
+    if (buyerVehicle && !isValidVehicleReg(buyerVehicle)) {
+      return res.status(400).json({ error: 'Vehicle Number must be valid if provided (e.g. MH01AB1234 or 22BH1234AA).' });
     }
     if (!buyerAddress || buyerAddress.length < 8) {
       return res.status(400).json({ error: 'Complete Shipping Address is required for physical sticker delivery.' });

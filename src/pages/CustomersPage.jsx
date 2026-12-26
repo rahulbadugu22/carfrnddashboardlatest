@@ -641,7 +641,7 @@ export default function CustomersPage() {
                       >
                         <div>
                           <div style={{ fontWeight: 700 }} className="mono">
-                            {o.order_id} • {o.vehicle_no}
+                            {o.order_id}{o.vehicle_no ? ` • ${o.vehicle_no}` : ''}
                           </div>
                           <div style={{ fontSize: 12, color: '#64748B' }}>
                             {o.quantity} tag(s) • ₹{o.total_price} • Tracking: {o.tracking_number}

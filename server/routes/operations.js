@@ -684,7 +684,9 @@ export function createOperationsRouter(db) {
     if (stickerIdInput) {
       ownerRow = (
         await db.query(
-          `SELECT q.sticker_id, q.status, q.vehicle_reg_number, c.phone AS owner_phone
+          `SELECT q.sticker_id, q.status, q.vehicle_reg_number,
+                  COALESCE(q.towing_alerts_enabled, TRUE) AS towing_alerts_enabled,
+                  c.phone AS owner_phone
            FROM qr_stickers q
            LEFT JOIN customers c ON c.id = q.customer_id
            WHERE UPPER(q.sticker_id) = ANY($1::text[])
@@ -696,6 +698,12 @@ export function createOperationsRouter(db) {
       if (ownerRow) {
         if (ownerRow.status === 'deactivated') {
           return res.status(403).json({ error: 'This CarFrnd Tag has been deactivated and cannot receive alerts.' });
+        }
+        if (ownerRow.towing_alerts_enabled === false) {
+          return res.status(403).json({
+            error: 'Emergency parking & towing alerts are currently disabled by the owner for this CarFrnd Tag.',
+            code: 'ALERTS_DISABLED_BY_OWNER',
+          });
         }
         resolvedStickerId = ownerRow.sticker_id;
       }
@@ -825,10 +833,13 @@ export function createOperationsRouter(db) {
         await db.query(
           `SELECT q.id, q.sticker_id AS tag_id, q.vehicle_reg_number AS reg_number,
                   TRIM(CONCAT(q.vehicle_make, ' ', q.vehicle_model)) AS make_model,
-                  UPPER(q.status) AS tag_status
+                  UPPER(q.status) AS tag_status,
+                  COALESCE(q.call_forwarding_enabled, TRUE) AS call_forwarding_enabled,
+                  COALESCE(q.towing_alerts_enabled, TRUE) AS towing_alerts_enabled
            FROM qr_stickers q
            LEFT JOIN customers c ON c.id = q.customer_id
-           WHERE RIGHT(REGEXP_REPLACE(COALESCE(c.phone, ''), '\\D', '', 'g'), 10) = $1`,
+           WHERE RIGHT(REGEXP_REPLACE(COALESCE(c.phone, ''), '\\D', '', 'g'), 10) = $1
+           ORDER BY q.id DESC`,
           [clean]
         )
       ).rows;
@@ -922,10 +933,13 @@ export function createOperationsRouter(db) {
       await db.query(
         `SELECT q.id, q.sticker_id AS tag_id, q.vehicle_reg_number AS reg_number,
                 TRIM(CONCAT(q.vehicle_make, ' ', q.vehicle_model)) AS make_model,
-                UPPER(q.status) AS tag_status
+                UPPER(q.status) AS tag_status,
+                COALESCE(q.call_forwarding_enabled, TRUE) AS call_forwarding_enabled,
+                COALESCE(q.towing_alerts_enabled, TRUE) AS towing_alerts_enabled
          FROM qr_stickers q
          LEFT JOIN customers c ON c.id = q.customer_id
-         WHERE RIGHT(REGEXP_REPLACE(COALESCE(c.phone, ''), '\\D', '', 'g'), 10) = $1`,
+         WHERE RIGHT(REGEXP_REPLACE(COALESCE(c.phone, ''), '\\D', '', 'g'), 10) = $1
+         ORDER BY q.id DESC`,
         [clean]
       )
     ).rows;
@@ -1005,6 +1019,66 @@ export function createOperationsRouter(db) {
       success: true,
       call_forwarding_enabled: saved.rows[0].call_forwarding_enabled !== false,
       towing_alerts_enabled: saved.rows[0].towing_alerts_enabled !== false,
+    });
+  });
+
+  router.patch('/customer/tags/:stickerId/preferences', async (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const decoded = verifyToken(token);
+    if (!decoded || !decoded.customerPhone) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const cleanPhone = normalizePhone(decoded.customerPhone).slice(-10);
+    const stickerIdParam = String(req.params.stickerId || '').trim();
+    const aliases = expandTagAliases(stickerIdParam);
+    if (!aliases.length) {
+      return res.status(400).json({ error: 'Sticker ID is required.' });
+    }
+
+    const ownedRow = (
+      await db.query(
+        `SELECT q.id, q.sticker_id,
+                COALESCE(q.call_forwarding_enabled, TRUE) AS call_forwarding_enabled,
+                COALESCE(q.towing_alerts_enabled, TRUE) AS towing_alerts_enabled
+         FROM qr_stickers q
+         JOIN customers c ON c.id = q.customer_id
+         WHERE (UPPER(q.sticker_id) = ANY($1::text[]) OR UPPER(COALESCE(q.serial_number, '')) = ANY($1::text[]))
+           AND RIGHT(REGEXP_REPLACE(COALESCE(c.phone, ''), '\\D', '', 'g'), 10) = $2
+         LIMIT 1`,
+        [aliases, cleanPhone]
+      )
+    ).rows[0];
+
+    if (!ownedRow) {
+      return res.status(404).json({ error: 'QR sticker not found on your account.' });
+    }
+
+    const nextCallFwd =
+      req.body?.call_forwarding_enabled !== undefined
+        ? Boolean(req.body.call_forwarding_enabled)
+        : ownedRow.call_forwarding_enabled !== false;
+    const nextTowingAlerts =
+      req.body?.towing_alerts_enabled !== undefined
+        ? Boolean(req.body.towing_alerts_enabled)
+        : ownedRow.towing_alerts_enabled !== false;
+
+    const updated = await db.query(
+      `UPDATE qr_stickers
+       SET call_forwarding_enabled = $1,
+           towing_alerts_enabled = $2,
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING sticker_id AS tag_id, call_forwarding_enabled, towing_alerts_enabled`,
+      [nextCallFwd, nextTowingAlerts, ownedRow.id]
+    );
+
+    res.json({
+      success: true,
+      ok: true,
+      tag_id: updated.rows[0].tag_id,
+      call_forwarding_enabled: updated.rows[0].call_forwarding_enabled !== false,
+      towing_alerts_enabled: updated.rows[0].towing_alerts_enabled !== false,
     });
   });
 
@@ -1285,6 +1359,9 @@ export function createOperationsRouter(db) {
       );
     }
 
+    const initialCallFwd = b.call_forwarding_enabled !== undefined ? Boolean(b.call_forwarding_enabled) : true;
+    const initialTowingAlerts = b.towing_alerts_enabled !== undefined ? Boolean(b.towing_alerts_enabled) : true;
+
     await db.query(
       `UPDATE qr_stickers
        SET status = 'active',
@@ -1296,9 +1373,11 @@ export function createOperationsRouter(db) {
            vehicle_reg_number = $6,
            vehicle_make = $7,
            vehicle_model = $8,
+           call_forwarding_enabled = $9,
+           towing_alerts_enabled = $10,
            activated_at = COALESCE(activated_at, NOW()),
            updated_at = NOW()
-       WHERE sticker_id = $9`,
+       WHERE sticker_id = $11`,
       [
         cust.id,
         resolvedAptId || null,
@@ -1308,6 +1387,8 @@ export function createOperationsRouter(db) {
         cleanReg,
         resolvedVehicleMake,
         resolvedVehicleModel,
+        initialCallFwd,
+        initialTowingAlerts,
         canonicalStickerId,
       ]
     );

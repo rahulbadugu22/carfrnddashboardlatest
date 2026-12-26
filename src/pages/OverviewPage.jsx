@@ -1,25 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, Car, IndianRupee, Layers, PhoneCall, QrCode, ShieldAlert, ShoppingBag, Users } from 'lucide-react';
+import { Building2, Car, IndianRupee, Layers, PhoneCall, QrCode, ShoppingBag, Users } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 
 export default function OverviewPage() {
   const { user, hasPermission } = useAuth();
   const [summary, setSummary] = useState(null);
-  const [recentSos, setRecentSos] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      api.getSummary(),
-      hasPermission('sos.view') ? api.getSosAlerts() : Promise.resolve({ alerts: [] }),
-    ])
-      .then(([sumRes, sosRes]) => {
+    api
+      .getSummary()
+      .then((sumRes) => {
         if (!active) return;
         setSummary(sumRes.summary);
-        setRecentSos((sosRes.alerts || []).slice(0, 6));
       })
       .catch((err) => {
         if (active) setError(err.message);
@@ -27,13 +23,7 @@ export default function OverviewPage() {
     return () => {
       active = false;
     };
-  }, [hasPermission]);
-
-  const statusBadge = (status) => {
-    if (status === 'New') return <span className="badge badge-danger">New</span>;
-    if (status === 'Acknowledged') return <span className="badge badge-warning">Acknowledged</span>;
-    return <span className="badge badge-success">Resolved</span>;
-  };
+  }, []);
 
   return (
     <div>
@@ -44,7 +34,7 @@ export default function OverviewPage() {
           </h1>
           <p style={{ margin: '4px 0 0', color: '#64748B', fontSize: 14 }}>
             {user?.is_super_admin
-              ? 'Manage all apartments, QR stickers, team access, passwords, and emergency SOS alerts in one place.'
+              ? 'Manage all apartments, QR stickers, team access, passwords, and security stations in one place.'
               : `Viewing live data for ${user?.apartment_name || 'your assigned apartment'} only.`}
           </p>
         </div>
@@ -142,21 +132,6 @@ export default function OverviewPage() {
             </div>
           </div>
 
-          <div className="kpi-card">
-            <div className="kpi-icon-row">
-              <div className="kpi-label">Open SOS Alerts</div>
-              <div className="kpi-icon" style={{ background: '#FEF2F2', color: '#EF4444' }}>
-                <ShieldAlert size={18} />
-              </div>
-            </div>
-            <div className="kpi-value" style={{ color: summary.sos_new > 0 ? '#DC2626' : '#0F172A' }}>
-              {summary.sos_new + summary.sos_acknowledged}
-            </div>
-            <div style={{ fontSize: 12.5, color: '#64748B' }}>
-              {summary.sos_new} New • {summary.sos_acknowledged} In Progress • {summary.sos_resolved} Resolved
-            </div>
-          </div>
-
           {summary.scope === 'apartment' && (
             <div className="kpi-card">
               <div className="kpi-icon-row">
@@ -179,7 +154,7 @@ export default function OverviewPage() {
                 </div>
               </div>
               <div className="kpi-value">{summary.calls_count}</div>
-              <div style={{ fontSize: 12.5, color: '#64748B' }}>{summary.users_count} active team accounts</div>
+              <div style={{ fontSize: 12.5, color: '#64748B' }}>Anonymous privacy calls</div>
             </div>
           )}
         </div>
@@ -262,86 +237,32 @@ export default function OverviewPage() {
         </div>
       )}
 
-      <div className="grid-2">
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <ShieldAlert size={18} color="#EF4444" /> Latest Emergency SOS Alerts
-            </h3>
-            {hasPermission('sos.view') && (
-              <Link to="/sos-alerts" className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }}>
-                See All
+      <div className="card">
+        <div className="card-header">
+          <h3 className="card-title">Quick Shortcuts</h3>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
+            {hasPermission('apartments.view') && (
+              <Link to="/apartments" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
+                <Building2 size={16} color="#FF2B85" /> Apartments
               </Link>
             )}
-          </div>
-          {recentSos.length === 0 ? (
-            <div style={{ color: '#64748B', fontSize: 14 }}>No emergency alerts right now.</div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Alert</th>
-                    <th>Type</th>
-                    <th>Vehicle & Flat</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentSos.map((a) => (
-                    <tr key={a.id}>
-                      <td>
-                        <div className="mono" style={{ fontWeight: 700 }}>{a.alert_code}</div>
-                        <div style={{ fontSize: 12, color: '#64748B' }}>{a.apartment_name}</div>
-                      </td>
-                      <td style={{ textTransform: 'capitalize', fontWeight: 700 }}>{a.alert_type}</td>
-                      <td>
-                        <span className="plate-pill" style={{ fontSize: 11.5 }}>{a.vehicle_reg_number}</span>
-                        <div style={{ fontSize: 12, color: '#64748B', marginTop: 3 }}>
-                          {a.customer_name} • {a.block}-{a.flat_number}
-                        </div>
-                      </td>
-                      <td>{statusBadge(a.status)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">Quick Shortcuts</h3>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="alert alert-info">
-              <div>
-                <strong>What is active right now:</strong> All emergency SOS alerts are saved and shown here on the dashboard (New, Acknowledged, Resolved). Wrong parking alerts and SMS/Push alerts are saved for Phase 2.
-              </div>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
-              {hasPermission('apartments.view') && (
-                <Link to="/apartments" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
-                  <Building2 size={16} color="#FF2B85" /> Apartments
-                </Link>
-              )}
-              {hasPermission('customers.view') && (
-                <Link to="/customers" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
-                  <Car size={16} color="#FF2B85" /> Customers & Vehicles
-                </Link>
-              )}
-              {hasPermission('calls.view_logs') && (
-                <Link to="/call-logs" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
-                  <PhoneCall size={16} color="#FF2B85" /> Call History
-                </Link>
-              )}
-              {hasPermission('users.view') && (
-                <Link to="/access-control" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
-                  <Users size={16} color="#FF2B85" /> {hasPermission('users.manage') ? 'Team & Access' : 'Security Team'}
-                </Link>
-              )}
-            </div>
+            {hasPermission('customers.view') && (
+              <Link to="/customers" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
+                <Car size={16} color="#FF2B85" /> Customers &amp; Vehicles
+              </Link>
+            )}
+            {hasPermission('calls.view_logs') && (
+              <Link to="/call-logs" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
+                <PhoneCall size={16} color="#FF2B85" /> Call History
+              </Link>
+            )}
+            {hasPermission('users.view') && (
+              <Link to="/access-control" className="btn btn-secondary" style={{ textDecoration: 'none', justifyContent: 'flex-start' }}>
+                <Users size={16} color="#FF2B85" /> {hasPermission('users.manage') ? 'Team & Access' : 'Security Team'}
+              </Link>
+            )}
           </div>
         </div>
       </div>

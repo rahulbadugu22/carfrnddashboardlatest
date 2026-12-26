@@ -211,6 +211,10 @@ export async function initDatabase(options = {}) {
           AND EXISTS (
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'emergency_stations_json'
+          )
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'qr_stickers' AND column_name = 'call_forwarding_enabled'
           ) AS is_ready
       `);
       if (ready.rows[0]?.is_ready) {
@@ -331,6 +335,8 @@ export async function initDatabase(options = {}) {
       vehicle_reg_number TEXT NOT NULL DEFAULT '',
       vehicle_make TEXT NOT NULL DEFAULT '',
       vehicle_model TEXT NOT NULL DEFAULT '',
+      call_forwarding_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      towing_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       activated_at TIMESTAMPTZ,
       deactivated_at TIMESTAMPTZ,
       deactivated_by INTEGER REFERENCES users(id),
@@ -346,6 +352,8 @@ export async function initDatabase(options = {}) {
     ALTER TABLE qr_stickers ADD COLUMN IF NOT EXISTS location_name TEXT NOT NULL DEFAULT '';
     ALTER TABLE qr_stickers ADD COLUMN IF NOT EXISTS design_json JSONB NOT NULL DEFAULT '{}'::jsonb;
     ALTER TABLE qr_stickers ADD COLUMN IF NOT EXISTS sector_data_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE qr_stickers ADD COLUMN IF NOT EXISTS call_forwarding_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE qr_stickers ADD COLUMN IF NOT EXISTS towing_alerts_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
     CREATE INDEX IF NOT EXISTS idx_qr_vehicle_reg ON qr_stickers(vehicle_reg_number);
     CREATE INDEX IF NOT EXISTS idx_qr_apartment ON qr_stickers(apartment_id);
