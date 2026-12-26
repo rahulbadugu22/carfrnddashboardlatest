@@ -176,7 +176,7 @@ export default function QrStickersPage() {
   const sampleTagId = useMemo(() => {
     const code = selectedSector?.code || 'APT';
     const nextNum = Number(selectedSector?.total_stickers || 0) + 1;
-    return `CF-${code}-${String(nextNum).padStart(4, '0')}`;
+    return `CF-${code}-${String(nextNum).padStart(6, '0')}`;
   }, [selectedSector]);
   const sampleSerialNumber = sampleTagId;
 
@@ -831,7 +831,7 @@ export default function QrStickersPage() {
                 </div>
 
                 <div style={{ fontSize: 12, color: '#64748B', minHeight: 32 }}>
-                  {sec.description || `Prefix CF-${sec.code}-XXXX`}
+                  {sec.description || `Prefix CF-${sec.code}-XXXXXX`}
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -2222,7 +2222,7 @@ export default function QrStickersPage() {
                     required
                   />
                   <span style={{ fontSize: 11.5, color: '#64748B' }}>
-                    Tags generated will use <code>CF-{sectorForm.code || 'SEC'}-0001</code>
+                    Tags generated will use <code>CF-{sectorForm.code || 'SEC'}-000001</code>
                   </span>
                 </div>
 

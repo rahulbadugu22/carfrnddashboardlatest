@@ -52,13 +52,13 @@ export function createQrRouter(db, { requireAuth, requirePermission }) {
 
       const tags = [];
       for (let i = 0; i < qty; i++) {
-        const padded = String(startNum + i).padStart(4, '0');
+        const padded = String(startNum + i).padStart(6, '0');
         tags.push(`${prefix}${padded}`);
       }
 
       const startSerial = tags[0] || '';
       const endSerial = tags[tags.length - 1] || startSerial;
-      const batchCode = `BATCH-${sector.code}-${String(startNum).padStart(4, '0')}-${String(startNum + qty - 1).padStart(4, '0')}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+      const batchCode = `BATCH-${sector.code}-${String(startNum).padStart(6, '0')}-${String(startNum + qty - 1).padStart(6, '0')}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
 
       const batchInsert = await client.query(
         `INSERT INTO qr_batches (

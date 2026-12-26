@@ -234,7 +234,7 @@ export default function SecurityPortalPage() {
               >
                 <input
                   className="input mono"
-                  placeholder="Enter Tag ID (e.g. CF-APT-0001)"
+                  placeholder="Enter Tag ID (e.g. CF-APT-000001)"
                   value={stickerInput}
                   onChange={(e) => setStickerInput(e.target.value.toUpperCase())}
                 />
@@ -243,7 +243,7 @@ export default function SecurityPortalPage() {
                 </button>
               </form>
               <div style={{ marginTop: 10, fontSize: 12, color: '#64748B' }}>
-                Enter the full Tag ID printed below the QR code (e.g. <span className="mono">CF-APT-0001</span>) or scan with the camera.
+                Enter the full Tag ID printed below the QR code (e.g. <span className="mono">CF-APT-000001</span>) or scan with the camera.
               </div>
             </>
           )}

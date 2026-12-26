@@ -457,9 +457,11 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
 
   const admin = await login('superadmin', 'Admin@123');
 
-  // Verify multi-sticker website order allocates all serials WITHOUT auto-linking vehicle before customer activation, and records qr_batches series
+  // Verify multi-sticker website order allocates 6-digit serials WITHOUT auto-linking vehicle before customer activation, and records qr_batches series
   assert.equal(Array.isArray(placedOrder.serialNumbers), true);
   assert.equal(placedOrder.serialNumbers.length, 2);
+  assert.match(placedOrder.serialNumbers[0], /^CF-WEB-\d{6}$/);
+  assert.match(placedOrder.serialNumbers[1], /^CF-WEB-\d{6}$/);
 
   const seriesStickersRes = await req(`/api/qr?search=${encodeURIComponent(placedOrder.orderId)}`, {
     token: admin.token,
@@ -467,10 +469,17 @@ test('5. Customer Order Placement Auth Gate, Private Tracking & Live Dashboard S
   assert.equal(seriesStickersRes.status, 200);
   assert.equal(seriesStickersRes.data.stickers.length, 2);
   for (const st of seriesStickersRes.data.stickers) {
+    assert.match(st.sticker_id, /^CF-WEB-\d{6}$/);
     assert.equal(st.vehicle_reg_number, '');
     assert.equal(st.batch_code, placedOrder.orderId);
     assert.equal(st.status, 'pending_registration');
   }
+
+  // Alias lookup compatibility: 4-digit form resolves the 6-digit tag on public scan
+  const fourDigitAlias = placedOrder.serialNumbers[0].replace(/-00(\d{4})$/, '-$1');
+  const aliasScan = await req(`/api/public/qr/${encodeURIComponent(fourDigitAlias)}`);
+  assert.equal(aliasScan.status, 200);
+  assert.equal(aliasScan.data.sticker_id, placedOrder.serialNumbers[0]);
 
   const batchListRes = await req(`/api/qr/batches?search=${encodeURIComponent(placedOrder.orderId)}`, {
     token: admin.token,

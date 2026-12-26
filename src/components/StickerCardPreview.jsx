@@ -196,8 +196,8 @@ export const DESIGN_PRESETS = [
 ];
 
 export default function StickerCardPreview({
-  stickerId = 'CF-APT-0001',
-  serialNumber = 'SN-APT-0001',
+  stickerId = 'CF-APT-000001',
+  serialNumber = 'SN-APT-000001',
   sectorName = 'Apartments',
   sectorCode = 'APT',
   locationName = '',
@@ -987,7 +987,7 @@ export default function StickerCardPreview({
               flexDirection: 'column',
               alignItems: 'center',
               flexShrink: 0,
-              minWidth: compact ? 132 : 162,
+              minWidth: compact ? 138 : 170,
               boxSizing: 'border-box',
             }}
           >
@@ -1010,19 +1010,19 @@ export default function StickerCardPreview({
                   paddingTop: 5,
                   marginTop: 4,
                   fontSize: compact
-                    ? tagLen > 13
-                      ? '0.54rem'
-                      : '0.6rem'
-                    : tagLen > 13
-                      ? '0.66rem'
-                      : '0.72rem',
+                    ? tagLen > 14
+                      ? '0.5rem'
+                      : '0.58rem'
+                    : tagLen > 14
+                      ? '0.62rem'
+                      : '0.7rem',
                   fontWeight: 900,
                   color: cfg.tagIdColor,
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  letterSpacing: '-0.01em',
+                  letterSpacing: '-0.02em',
                   width: '100%',
                   textAlign: 'center',
-                  whiteSpace: tagLen > 16 ? 'normal' : 'nowrap',
+                  whiteSpace: tagLen > 18 ? 'normal' : 'nowrap',
                   lineHeight: 1.2,
                 }}
               >

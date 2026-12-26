@@ -68,7 +68,7 @@ export function createCommerceRouter(db) {
     return { sector, calc };
   }
 
-  // Helper: allocate sequential CF-${CODE}-XXXX stickers safely under concurrency
+  // Helper: allocate sequential CF-${CODE}-XXXXXX (6-digit) stickers safely under concurrency
   async function allocateWebsiteOrderStickers(qty, { orderId, vehicleNo, address, buyerName, sectorId, sectorCode }, existingClient = null) {
     const run = async (client) => {
       let targetSector = null;
@@ -111,7 +111,7 @@ export function createCommerceRouter(db) {
 
       const allocated = [];
       for (let i = 0; i < qty; i++) {
-        const padded = String(nextNum + i).padStart(4, '0');
+        const padded = String(nextNum + i).padStart(6, '0');
         allocated.push(`${prefix}${padded}`);
       }
 

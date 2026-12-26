@@ -19,6 +19,19 @@ export function normalizeVehicleReg(reg) {
     .replace(/[^A-Z0-9]/g, '');
 }
 
+export function expandTagAliases(rawTag) {
+  const clean = String(rawTag || '').trim().toUpperCase();
+  if (!clean) return [];
+  const out = new Set([clean]);
+  const m = clean.match(/^(CF-[A-Z0-9]+-)0*([0-9]+)$/);
+  if (m) {
+    const num = m[2];
+    if (num.length <= 6) out.add(`${m[1]}${num.padStart(6, '0')}`);
+    if (num.length <= 4) out.add(`${m[1]}${num.padStart(4, '0')}`);
+  }
+  return Array.from(out);
+}
+
 export function isValidTextOnly(value) {
   const s = String(value || '').trim();
   if (!s) return false;

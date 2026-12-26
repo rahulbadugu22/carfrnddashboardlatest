@@ -5,6 +5,7 @@ import {
   normalizePhone,
   isValidPhone,
   normalizeVehicleReg,
+  expandTagAliases,
   isValidTextOnly,
   isValidEmail,
   isValidVehicleReg,
@@ -686,10 +687,10 @@ export function createOperationsRouter(db) {
           `SELECT q.sticker_id, q.status, q.vehicle_reg_number, c.phone AS owner_phone
            FROM qr_stickers q
            LEFT JOIN customers c ON c.id = q.customer_id
-           WHERE UPPER(q.sticker_id) = UPPER($1)
-              OR UPPER(COALESCE(q.serial_number, '')) = UPPER($1)
+           WHERE UPPER(q.sticker_id) = ANY($1::text[])
+              OR UPPER(COALESCE(q.serial_number, '')) = ANY($1::text[])
            LIMIT 1`,
-          [stickerIdInput]
+          [expandTagAliases(stickerIdInput)]
         )
       ).rows[0] || null;
       if (ownerRow) {
@@ -1175,10 +1176,10 @@ export function createOperationsRouter(db) {
         `SELECT q.*, s.fields_json AS sector_fields_json
          FROM qr_stickers q
          LEFT JOIN sectors s ON s.id = q.sector_id
-         WHERE UPPER(q.sticker_id) = UPPER($1)
-            OR UPPER(COALESCE(q.serial_number, '')) = UPPER($1)
+         WHERE UPPER(q.sticker_id) = ANY($1::text[])
+            OR UPPER(COALESCE(q.serial_number, '')) = ANY($1::text[])
          LIMIT 1`,
-        [stickerId]
+        [expandTagAliases(stickerId)]
       )
     ).rows[0];
     if (!sticker) {

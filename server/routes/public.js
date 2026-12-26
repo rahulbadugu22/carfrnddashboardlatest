@@ -3,7 +3,7 @@ import { writeAuditLog } from '../auth.js';
 import { withTransaction } from '../db.js';
 import { createRegistrationOtp, verifyRegistrationOtp } from '../services/otp.js';
 import { triggerExotelCall, getExotelCallStatus } from '../services/exotel.js';
-import { calculateSectorPricing, isValidPhone, isValidVehicleReg, normalizePhone, normalizeVehicleReg } from '../utils/helpers.js';
+import { calculateSectorPricing, expandTagAliases, isValidPhone, isValidVehicleReg, normalizePhone, normalizeVehicleReg } from '../utils/helpers.js';
 
 export function createPublicRouter(db) {
   const router = express.Router();
@@ -68,6 +68,7 @@ export function createPublicRouter(db) {
 
   router.get('/qr/:stickerId', async (req, res) => {
     const stickerId = String(req.params.stickerId || '').trim();
+    const aliases = expandTagAliases(stickerId);
     const stickerRes = await db.query(
       `SELECT q.id, q.sticker_id, q.serial_number, q.status, q.sector_id, q.sector_name, q.sector_code,
               q.location_name, q.apartment_id,
@@ -82,9 +83,10 @@ export function createPublicRouter(db) {
        LEFT JOIN apartments a_name ON q.apartment_id IS NULL
          AND q.location_name != ''
          AND LOWER(a_name.name) = LOWER(q.location_name)
-       WHERE UPPER(q.sticker_id) = UPPER($1)
-          OR UPPER(COALESCE(q.serial_number, '')) = UPPER($1)`,
-      [stickerId]
+       WHERE UPPER(q.sticker_id) = ANY($1::text[])
+          OR UPPER(COALESCE(q.serial_number, '')) = ANY($1::text[])
+       LIMIT 1`,
+      [aliases]
     );
     const sticker = stickerRes.rows[0];
 
@@ -371,9 +373,10 @@ export function createPublicRouter(db) {
       `SELECT q.id, q.sticker_id, q.status, q.apartment_id, q.vehicle_reg_number, c.phone AS customer_phone, c.apartment_id AS customer_apartment_id
        FROM qr_stickers q
        LEFT JOIN customers c ON c.id = q.customer_id
-       WHERE UPPER(q.sticker_id) = UPPER($1)
-          OR UPPER(COALESCE(q.serial_number, '')) = UPPER($1)`,
-      [stickerId]
+       WHERE UPPER(q.sticker_id) = ANY($1::text[])
+          OR UPPER(COALESCE(q.serial_number, '')) = ANY($1::text[])
+       LIMIT 1`,
+      [expandTagAliases(stickerId)]
     );
     const sticker = stickerRes.rows[0];
 
