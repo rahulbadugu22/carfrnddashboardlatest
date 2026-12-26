@@ -1,7 +1,9 @@
 import express from 'express';
+import { normalizeWebsiteOrdersSettings } from '../utils/helpers.js';
 
-export function createSettingsRouter(db) {
+export function createSettingsRouter(db, auth = null) {
   const router = express.Router();
+  const requireAdminAuth = auth?.requireAuth || ((req, res, next) => next());
 
   // Dynamic Pricing Settings (used by both Dashboard SettingsTab and Customer Website PricingContext)
   router.get('/settings/pricing', async (req, res) => {
@@ -84,6 +86,29 @@ export function createSettingsRouter(db) {
     const row = (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'qr_design'`)).rows[0];
     res.json({ design: row?.value_json || {} });
   });
+
+  // Website Orders Availability Toggle & Out-of-Stock Popup Content
+  router.get('/settings/website-orders', async (req, res) => {
+    const row = (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'website_orders'`)).rows[0];
+    const settings = normalizeWebsiteOrdersSettings(row?.value_json || {});
+    res.json({ ok: true, success: true, settings, ...settings });
+  });
+
+  const saveWebsiteOrdersSettings = async (req, res) => {
+    const existing =
+      (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'website_orders'`)).rows[0]?.value_json ||
+      {};
+    const next = normalizeWebsiteOrdersSettings({ ...existing, ...(req.body || {}) });
+    await db.query(
+      `INSERT INTO platform_settings (key, value_json, updated_at)
+       VALUES ('website_orders', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+      [JSON.stringify(next)]
+    );
+    res.json({ ok: true, success: true, settings: next, ...next });
+  };
+  router.put('/settings/website-orders', requireAdminAuth, saveWebsiteOrdersSettings);
+  router.post('/settings/website-orders', requireAdminAuth, saveWebsiteOrdersSettings);
 
   router.put('/settings/qr-design', async (req, res) => {
     const design = req.body?.design || req.body || {};

@@ -98,6 +98,23 @@ export function extractCallDurationSeconds(responseJson) {
   return null;
 }
 
+export function normalizeWebsiteOrdersSettings(raw = {}) {
+  return {
+    orders_enabled: raw.orders_enabled !== undefined ? Boolean(raw.orders_enabled) : true,
+    popup_badge: String(raw.popup_badge ?? 'TEMPORARILY UNAVAILABLE').trim() || 'TEMPORARILY UNAVAILABLE',
+    popup_title: String(raw.popup_title ?? 'Currently Out of Stock').trim() || 'Currently Out of Stock',
+    popup_message:
+      String(
+        raw.popup_message ??
+          'Sorry! We are currently out of stock for CarFrnd Smart Tags due to high demand. Please check back soon.'
+      ).trim() || 'Sorry! We are currently out of stock for CarFrnd Smart Tags.',
+    popup_note: String(
+      raw.popup_note ?? 'Existing activated CarFrnd Tags continue to work normally without any interruption.'
+    ).trim(),
+    cta_text: String(raw.cta_text ?? 'Got It').trim() || 'Got It',
+  };
+}
+
 export function isValidTextOnly(value) {
   const s = String(value || '').trim();
   if (!s) return false;

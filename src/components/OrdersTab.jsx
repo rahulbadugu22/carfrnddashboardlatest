@@ -37,6 +37,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../api';
 import { API_ENDPOINTS } from '../config/api';
 import QrCodeModal from './QrCodeModal';
+import WebsiteOrdersControlCard from './WebsiteOrdersControlCard';
 
 // ─── UNIFIED STICKER SPECIFICATION (Single Project Standard) ───────────────────
 const UNIFIED_STICKER = {
@@ -2029,6 +2030,8 @@ export default function OrdersTab({ initialTab = 'orders' }) {
       {/* ─────────────────────────────────────────────────────────────────────── */}
       {activeTab === 'customer_orders' && (
         <div>
+          <WebsiteOrdersControlCard />
+
           {/* Top KPI Metrics for Customer Orders */}
           <div style={{
             display: 'grid',

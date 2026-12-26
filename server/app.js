@@ -164,7 +164,7 @@ export async function createApp(dbOptions = {}) {
   app.use('/api/calls', createCallsRouter(db, auth));
   app.use('/api/sos', createSosRouter(db, auth));
   app.use('/api/admin', createAdminRouter(db, auth));
-  app.use('/api', createSettingsRouter(db));
+  app.use('/api', createSettingsRouter(db, auth));
   app.use('/api', createCommerceRouter(db));
   app.use('/api', createOperationsRouter(db));
 

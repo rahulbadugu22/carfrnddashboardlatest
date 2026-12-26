@@ -9,6 +9,7 @@ import {
   isValidTextOnly,
   isValidEmail,
   isValidVehicleReg,
+  normalizeWebsiteOrdersSettings,
 } from '../utils/helpers.js';
 
 export function createCommerceRouter(db) {
@@ -164,6 +165,11 @@ export function createCommerceRouter(db) {
     return existingClient ? run(existingClient) : withTransaction(db, run);
   }
 
+  async function getWebsiteOrdersConfig() {
+    const row = (await db.query(`SELECT value_json FROM platform_settings WHERE key = 'website_orders'`)).rows[0];
+    return normalizeWebsiteOrdersSettings(row?.value_json || {});
+  }
+
   // ── Razorpay / Website Customer Orders ─────────────────────────────────────
   router.get('/payments/key', async (req, res) => {
     const { keyId, mode, isActive } = await getRazorpayConfig();
@@ -199,6 +205,15 @@ export function createCommerceRouter(db) {
     }
     if (!buyerAddress || buyerAddress.length < 8) {
       return res.status(400).json({ error: 'Complete Shipping Address is required for physical sticker delivery.' });
+    }
+
+    const siteOrderCfg = await getWebsiteOrdersConfig();
+    if (siteOrderCfg.orders_enabled === false) {
+      return res.status(403).json({
+        error: siteOrderCfg.popup_message || 'Website orders are currently paused.',
+        code: 'WEBSITE_ORDERS_DISABLED',
+        popup: siteOrderCfg,
+      });
     }
 
     const { calc } = await resolveOrderSectorAndPricing({ ...b, sectorId: null, sectorCode: 'WEB' });
@@ -322,6 +337,15 @@ export function createCommerceRouter(db) {
       if (!valid) {
         return res.status(400).json({ error: 'Invalid Razorpay payment signature. Verification failed.' });
       }
+    }
+
+    const siteOrderCfg = await getWebsiteOrdersConfig();
+    if (siteOrderCfg.orders_enabled === false) {
+      return res.status(403).json({
+        error: siteOrderCfg.popup_message || 'Website orders are currently paused.',
+        code: 'WEBSITE_ORDERS_DISABLED',
+        popup: siteOrderCfg,
+      });
     }
 
     const { calc } = await resolveOrderSectorAndPricing({ ...b, sectorId: null, sectorCode: 'WEB' });

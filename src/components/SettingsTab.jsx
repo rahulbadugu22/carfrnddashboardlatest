@@ -36,6 +36,7 @@ import {
   Key
 } from 'lucide-react';
 import { API_ENDPOINTS } from '../config/api';
+import WebsiteOrdersControlCard from './WebsiteOrdersControlCard';
 
 const DEFAULT_REASONS = [
   {
@@ -629,6 +630,13 @@ export default function SettingsTab() {
         >
           <CreditCard size={14} style={{ display: 'inline', marginRight: 6 }} />
           Razorpay Payment Gateway
+        </button>
+        <button
+          className={`filter-tab-btn ${activeTab === 'website-orders' ? 'active' : ''}`}
+          onClick={() => setActiveTab('website-orders')}
+        >
+          <Truck size={14} style={{ display: 'inline', marginRight: 6 }} />
+          Website Orders &amp; Stock Popup
         </button>
       </div>
 
@@ -1762,6 +1770,12 @@ export default function SettingsTab() {
               )}
             </button>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'website-orders' && (
+        <div style={{ maxWidth: 860 }}>
+          <WebsiteOrdersControlCard defaultExpanded={true} />
         </div>
       )}
 

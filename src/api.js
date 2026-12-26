@@ -199,4 +199,10 @@ export const api = {
       body: JSON.stringify({ new_password }),
     }),
   getAuditLogs: () => apiRequest('/api/admin/audit-logs'),
+  getWebsiteOrdersSettings: () => apiRequest('/api/settings/website-orders'),
+  updateWebsiteOrdersSettings: (payload) =>
+    apiRequest('/api/settings/website-orders', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 };

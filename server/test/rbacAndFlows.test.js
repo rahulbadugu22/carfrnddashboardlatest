@@ -764,3 +764,84 @@ test('7. Per-Sticker Masked Calling & Emergency Alert Toggles Work Independently
   });
   assert.equal(alertOk1.status, 201);
 });
+
+test('8. Website Orders ON/OFF Toggle & Dynamic Out-of-Stock Popup Enforcement', async () => {
+  const admin = await login('superadmin', 'Admin@123');
+  const otpRes = await req('/api/customer/auth/send-otp', { method: 'POST', body: { phone: '9777112233' } });
+  const verRes = await req('/api/customer/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: '9777112233', otp: otpRes.data.demo_otp },
+  });
+  const regRes = await req('/api/customer/auth/register-profile', {
+    method: 'POST',
+    body: { phone: '9777112233', name: 'Pause Test', city: 'Hyderabad' },
+  });
+  const custToken = regRes.data.token;
+
+  // Unauthenticated PUT rejected
+  const unauthSave = await req('/api/settings/website-orders', {
+    method: 'PUT',
+    body: { orders_enabled: false },
+  });
+  assert.equal(unauthSave.status, 401);
+
+  // Admin disables website orders with custom popup message
+  const pauseRes = await req('/api/settings/website-orders', {
+    method: 'PUT',
+    token: admin.token,
+    body: {
+      orders_enabled: false,
+      popup_badge: 'OUT OF STOCK',
+      popup_title: 'Sorry, Temporarily Out of Stock',
+      popup_message: 'Fresh sticker stock arrives on Monday.',
+      popup_note: 'Existing stickers keep working.',
+      cta_text: 'Understood',
+    },
+  });
+  assert.equal(pauseRes.status, 200);
+  assert.equal(pauseRes.data.orders_enabled, false);
+
+  // Public GET exposes dynamic popup config
+  const pubGet = await req('/api/settings/website-orders');
+  assert.equal(pubGet.status, 200);
+  assert.equal(pubGet.data.orders_enabled, false);
+  assert.equal(pubGet.data.popup_title, 'Sorry, Temporarily Out of Stock');
+  assert.equal(pubGet.data.cta_text, 'Understood');
+
+  // Order creation is blocked with 403 + WEBSITE_ORDERS_DISABLED popup payload
+  const blockedOrder = await req('/api/payments/create-order', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      name: 'Pause Test',
+      phone: '9777112233',
+      address: '101 Jubilee Hills Hyderabad 500033',
+      quantity: 1,
+    },
+  });
+  assert.equal(blockedOrder.status, 403);
+  assert.equal(blockedOrder.data.code, 'WEBSITE_ORDERS_DISABLED');
+  assert.equal(blockedOrder.data.popup.popup_message, 'Fresh sticker stock arrives on Monday.');
+
+  // Admin re-enables website orders -> checkout works again
+  const resumeRes = await req('/api/settings/website-orders', {
+    method: 'PUT',
+    token: admin.token,
+    body: { orders_enabled: true },
+  });
+  assert.equal(resumeRes.status, 200);
+  assert.equal(resumeRes.data.orders_enabled, true);
+
+  const okOrder = await req('/api/payments/create-order', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      name: 'Pause Test',
+      phone: '9777112233',
+      address: '101 Jubilee Hills Hyderabad 500033',
+      quantity: 1,
+    },
+  });
+  assert.equal(okOrder.status, 200);
+  assert.ok(okOrder.data.orderId);
+});
