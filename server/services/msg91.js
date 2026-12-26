@@ -316,6 +316,32 @@ export async function sendParkingAlertSMS({ mobile, vehicleNo, reason }) {
     return { success: true, simulated: true, message: 'Alert SMS dispatched (Sandbox)', preview: approvedDltMessage };
   }
 
+  let lastError = '';
+
+  // Primary: Direct DLT Transactional SMS (v2/sendsms with approved DLT_TE_ID, matching OTP pipeline)
+  try {
+    const v2Res = await fetch('https://api.msg91.com/api/v2/sendsms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', authkey: authKey },
+      body: JSON.stringify({
+        sender: senderId,
+        route: '4',
+        country: '91',
+        DLT_TE_ID: dltTeId,
+        sms: [{ message: approvedDltMessage, to: [formattedPhone] }],
+      }),
+    });
+    const v2Data = await v2Res.json().catch(() => ({}));
+    if (v2Data.type === 'success' || v2Data.message?.toLowerCase().includes('success')) {
+      return { success: true, message: 'Parking alert SMS dispatched via MSG91 DLT', data: v2Data };
+    }
+    lastError = v2Data?.message || 'MSG91 v2 DLT returned error';
+  } catch (v2Err) {
+    lastError = v2Err.message;
+    console.error('❌ [MSG91 ALERT Direct DLT Error]:', v2Err.message);
+  }
+
+  // Secondary Fallback: MSG91 Flow v5
   try {
     const templateVars = {
       mobiles: formattedPhone,
@@ -339,33 +365,15 @@ export async function sendParkingAlertSMS({ mobile, vehicleNo, reason }) {
         recipients: [templateVars],
       }),
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (data.type === 'success' || data.message?.toLowerCase().includes('success')) {
-      return { success: true, message: 'Parking alert SMS dispatched via MSG91', data };
+      return { success: true, message: 'Parking alert SMS dispatched via MSG91 Flow', data };
     }
+    lastError = data?.message || lastError || 'MSG91 Flow returned error';
   } catch (err) {
+    lastError = err.message;
     console.error('❌ [MSG91 ALERT Flow API Error]:', err.message);
   }
 
-  try {
-    const v2Res = await fetch('https://api.msg91.com/api/v2/sendsms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', authkey: authKey },
-      body: JSON.stringify({
-        sender: senderId,
-        route: '4',
-        country: '91',
-        DLT_TE_ID: dltTeId,
-        sms: [{ message: approvedDltMessage, to: [formattedPhone] }],
-      }),
-    });
-    const v2Data = await v2Res.json();
-    if (v2Data.type === 'success' || v2Data.message?.toLowerCase().includes('success')) {
-      return { success: true, message: 'Parking alert SMS dispatched via DLT fallback', data: v2Data };
-    }
-  } catch (v2Err) {
-    console.error('❌ [MSG91 ALERT Direct DLT Error]:', v2Err.message);
-  }
-
-  return { success: true, simulated: true, message: 'Alert logged', preview: approvedDltMessage };
+  return { success: false, message: lastError || 'Failed to dispatch alert SMS via MSG91', preview: approvedDltMessage };
 }
