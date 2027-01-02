@@ -33,6 +33,9 @@ async function login(identifier, password) {
 }
 
 test.before(async () => {
+  // Never run destructive test resets against a production DATABASE_URL loaded from .env
+  delete process.env.DATABASE_URL;
+  delete process.env.DB_SSL;
   process.env.OTP_SANDBOX_MODE = 'true';
   process.env.EXOTEL_SANDBOX_MODE = 'true';
   process.env.RAZORPAY_SIMULATION_MODE = 'true';
