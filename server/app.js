@@ -1,5 +1,8 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { initDatabase } from './db.js';
 import { createAuthMiddleware } from './auth.js';
 import { createAuthRouter } from './routes/auth.js';
@@ -19,6 +22,7 @@ export async function createApp(dbOptions = {}) {
   const db = await initDatabase(dbOptions);
   const auth = createAuthMiddleware(db);
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(
     cors({
@@ -167,6 +171,20 @@ export async function createApp(dbOptions = {}) {
   app.use('/api', createSettingsRouter(db, auth));
   app.use('/api', createCommerceRouter(db));
   app.use('/api', createOperationsRouter(db));
+
+  // Serve built Vite Dashboard UI when running as a standalone Node.js app (e.g. GoDaddy cPanel / VPS)
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const distDir = path.resolve(__dirname, '../dist');
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  if (!process.env.VERCEL && fs.existsSync(indexHtmlPath)) {
+    app.use(express.static(distDir));
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && !req.path.startsWith('/api')) {
+        return res.sendFile(indexHtmlPath);
+      }
+      return next();
+    });
+  }
 
   app.use((err, req, res, next) => {
     console.error('[API Error]', err);

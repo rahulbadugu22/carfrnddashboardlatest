@@ -3,6 +3,10 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "start": "concurrently -n \"API,DASHBOARD\" -c \"cyan,magenta\" \"node --watch server/index.js\" \"vite --port 5174\"",
     "dev:all": "concurrently -n \"API,DASHBOARD\" -c \"cyan,magenta\" \"node --watch server/index.js\" \"vite --port 5174\"",
